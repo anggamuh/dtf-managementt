@@ -26,6 +26,8 @@ class ExpenseController extends Controller
         'Listrik',
         'Internet',
         'Teknisi',
+        'Sparepart',
+        'Peralatan',
         'Lainnya',
     ];
 
