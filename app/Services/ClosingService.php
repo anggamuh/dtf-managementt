@@ -289,7 +289,8 @@ class ClosingService
             $start,
             $end,
             $closing,
-            $materialRows
+            $materialRows,
+            $expenses
         );
 
         return [
@@ -1204,6 +1205,9 @@ class ClosingService
             $fixedCosts[$field] = $total;
         }
 
+        // Simpan bagian Sparepart dari Operasional untuk rincian HPP saja.
+        $fixedCosts['sparepart_hpp'] = (float) ($expenses->get('Sparepart')?->sum('amount') ?? 0);
+
         $closing->update(
             $fixedCosts
         );
@@ -1367,7 +1371,8 @@ class ClosingService
         Carbon $start,
         Carbon $end,
         ?Closing $closing,
-        Collection $materialRows
+        Collection $materialRows,
+        ?Collection $periodExpenses = null
     ): array {
         /*
          * Hasil Cetak dari ORDER.
@@ -1417,6 +1422,24 @@ class ClosingService
          * BIAYA TETAP
          * ================================================================
          */
+        // Operasional tetap menyimpan total gabungan, termasuk pada form manual.
+        $operasional = (float) ($closing?->operasional ?? 0);
+        $sparepart = $closing?->sparepart_hpp;
+
+        // Closing sebelum ada snapshot memakai pengeluaran cabang dan periode yang sama.
+        if ($sparepart === null && $operasional > 0) {
+            $sparepart = $periodExpenses !== null
+                ? $periodExpenses->where('category', 'Sparepart')->sum('amount')
+                : Expense::query()
+                    ->where('branch_id', $branchId)
+                    ->where('category', 'Sparepart')
+                    ->whereBetween('date', [$start->copy()->startOfDay(), $end->copy()->endOfDay()])
+                    ->sum('amount');
+        }
+
+        // Koreksi manual bisa menurunkan total di bawah nominal Sparepart.
+        $sparepart = min(max(0.0, $operasional), (float) $sparepart);
+
         $hppFixedDefs = [
             [
                 'key' => 'gaji_karyawan',
@@ -1429,9 +1452,13 @@ class ClosingService
             [
                 'key' => 'operasional',
                 'nama' => 'Operasional',
-                'totalHarga' => (float) (
-                    $closing?->operasional ?? 0
-                ),
+                'totalHarga' => round($operasional - $sparepart, 2),
+            ],
+
+            [
+                'key' => 'sparepart',
+                'nama' => 'Sparepart',
+                'totalHarga' => $sparepart,
             ],
 
             [
