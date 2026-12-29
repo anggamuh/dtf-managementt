@@ -242,6 +242,8 @@ class SpreadsheetPasteImporter
     {
         return match (strtolower(trim($value))) {
             'pln', 'listrik' => 'Listrik',
+            'sparepart' => 'Sparepart',
+            'peralatan' => 'Peralatan',
             'lain-lain', 'lainnya' => 'Lainnya',
             default => in_array(trim($value), ['Bahan Baku', 'Operasional', 'Transport', 'ATK', 'Gaji', 'Internet'])
                 ? trim($value)

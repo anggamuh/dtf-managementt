@@ -1173,6 +1173,8 @@ class ClosingService
                 'ATK',
                 'Listrik',
                 'Internet',
+                'Sparepart',
+                'Peralatan',
             ],
 
             'lain_lain' => [
