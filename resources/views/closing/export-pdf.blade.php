@@ -376,7 +376,7 @@
     {{-- SECTION 7: RINCIAN HPP / METER --}}
     <h2>Rincian HPP / Meter</h2>
     <h3 class="section-sub">
-        Hasil Cetak: {{ number_format($hpp['hasilCetak'],2,',','.') }} m (dari total qty order) &middot; Dasar perhitungan laba/rugi
+        Hasil Cetak: {{ number_format($hpp['hasilCetak'],2,',','.') }} m (dari total qty order) &middot; Informasi produksi
     </h3>
     <table class="compact">
         <tr>
@@ -440,7 +440,7 @@
         </tr>
     </table>
     <div class="profit-net {{ $profit >= 0 ? 'stat-positive' : 'stat-negative' }}">
-        Laba/Rugi = (Rp25.000 − HPP/m) × Hasil Cetak: Rp {{ number_format($profit,0,',','.') }}
+        Laba/Rugi = Omzet − Pengeluaran: Rp {{ number_format($profit,0,',','.') }}
     </div>
 
 </body>
