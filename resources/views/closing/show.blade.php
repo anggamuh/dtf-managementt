@@ -381,7 +381,7 @@
             <h2 class="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">Rincian HPP / Meter</h2>
             <p class="text-xs text-[#64748B] mt-1 dark:text-[#94A3B8]">
                 Hasil Cetak: {{ number_format($hpp['hasilCetak'],2,',','.') }} m
-                (dari total qty order) &middot; <span class="italic">Metrik informasi, tidak memengaruhi Laba/Rugi</span>
+                (dari total qty order) &middot; <span class="italic">Dasar perhitungan laba/rugi</span>
             </p>
         </div>
         <div class="overflow-x-auto">
@@ -503,14 +503,14 @@
                     <span class="font-medium text-[#0F172A] dark:text-[#F8FAFC]">Rp {{ number_format((float) ($hpp['totalRpMeter'] ?? 0), 0, ',', '.') }}</span>
                 </div>
                 <div class="flex justify-between text-sm pt-2 border-t border-[#E2E8F0] dark:border-[#253247]">
-                    <span class="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Total HPP <span class="text-[10px] font-normal italic">(info, tidak memengaruhi laba)</span></span>
+                    <span class="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Total HPP</span>
                     <span class="font-bold text-[#0F172A] dark:text-[#F8FAFC]">Rp {{ number_format((float) ($hpp['totalHpp'] ?? 0), 0, ',', '.') }}</span>
                 </div>
             </div>
         </div>
         <div class="mt-4 pt-4 border-t-2 border-[#0F172A] dark:border-[#F8FAFC]">
             <div class="flex justify-between items-center">
-                <span class="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">Laba/Rugi Bersih (Pemasukan − Pengeluaran)</span>
+                <span class="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">Laba/Rugi = (Rp25.000 − HPP/m) × Hasil Cetak</span>
                 <span class="text-2xl font-bold {{ $profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
                     Rp {{ number_format($profit, 0, ',', '.') }}
                 </span>

@@ -122,7 +122,7 @@
 
     {{-- SECTION 1: RINCIAN PESANAN (INFO SAJA, TIDAK MEMENGARUHI PERHITUNGAN) --}}
     <h2>Rincian Pesanan</h2>
-    <p class="subtitle" style="text-align:left;">Daftar pesanan pada periode ini — hanya informasi, tidak memengaruhi Laba/Rugi maupun HPP.</p>
+    <p class="subtitle" style="text-align:left;">Daftar pesanan pada periode ini.</p>
     <table class="compact">
         <tr>
             <th class="nowrap">Tanggal</th>
@@ -376,7 +376,7 @@
     {{-- SECTION 7: RINCIAN HPP / METER --}}
     <h2>Rincian HPP / Meter</h2>
     <h3 class="section-sub">
-        Hasil Cetak: {{ number_format($hpp['hasilCetak'],2,',','.') }} m (dari total qty invoice) &middot; Metrik informasi, tidak memengaruhi Laba/Rugi
+        Hasil Cetak: {{ number_format($hpp['hasilCetak'],2,',','.') }} m (dari total qty order) &middot; Dasar perhitungan laba/rugi
     </h3>
     <table class="compact">
         <tr>
@@ -434,13 +434,13 @@
                     <tr><td>Total Pengeluaran (semua kategori)</td><td class="right">Rp {{ number_format($totalExpense,0,',','.') }}</td></tr>
                     <tr><td>Remaining Material</td><td class="right">Rp {{ number_format($remainingMaterial,0,',','.') }}</td></tr>
                     <tr><td>HPP / Meter (info)</td><td class="right">Rp {{ number_format($closing->hpp_per_meter,0,',','.') }}</td></tr>
-                    <tr><td>Total HPP (info, tidak memengaruhi laba)</td><td class="right">Rp {{ number_format($closing->hpp,0,',','.') }}</td></tr>
+                    <tr><td>Total HPP</td><td class="right">Rp {{ number_format($closing->hpp,0,',','.') }}</td></tr>
                 </table>
             </td>
         </tr>
     </table>
     <div class="profit-net {{ $profit >= 0 ? 'stat-positive' : 'stat-negative' }}">
-        Laba/Rugi Bersih (Pemasukan - Pengeluaran): Rp {{ number_format($profit,0,',','.') }}
+        Laba/Rugi = (Rp25.000 − HPP/m) × Hasil Cetak: Rp {{ number_format($profit,0,',','.') }}
     </div>
 
 </body>

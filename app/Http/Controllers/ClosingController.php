@@ -991,8 +991,8 @@ class ClosingController extends Controller
                 ['Total Pengeluaran (semua kategori)', (float) ($data['totalExpense'] ?? 0)],
                 ['Remaining Material', (float) ($data['remainingMaterial'] ?? 0)],
                 ['HPP / Meter (info)', (float) ($hpp['totalRpMeter'] ?? 0)],
-                ['Total HPP (info, tidak memengaruhi laba)', (float) ($hpp['totalHpp'] ?? 0)],
-                ['Laba/Rugi Bersih (Pemasukan - Pengeluaran)', (float) ($data['profit'] ?? 0)],
+                ['Total HPP', (float) ($hpp['totalHpp'] ?? 0)],
+                ['Laba/Rugi = (Rp25.000 − HPP/m) × Hasil Cetak', (float) ($data['profit'] ?? 0)],
             ],
             currencyCols: [1],
         );
