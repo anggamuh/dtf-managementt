@@ -74,10 +74,7 @@ class ClosingService
              * 3. LABA
              * ================================================================
              */
-            $profit = $this->calculateProfit(
-                $income,
-                $expense
-            );
+            // Profit dihitung bersama HPP setelah seluruh biaya tersedia.
 
             /*
              * ================================================================
@@ -108,7 +105,7 @@ class ClosingService
 
                 'income' => $income,
                 'expense' => $expense,
-                'profit' => $profit,
+                'profit' => 0,
                 'remaining_material' => $remainingMaterial,
 
                 'hpp' => 0,
@@ -176,7 +173,7 @@ class ClosingService
                 'closing_id' => $closing->id,
                 'income' => $income,
                 'expense' => $expense,
-                'profit' => $profit,
+                'profit' => $closing->profit,
                 'hasil_cetak' => $this->calculateHasilCetak(
                     $branchId,
                     $start,
@@ -241,11 +238,6 @@ class ClosingService
             $expenses
         );
 
-        $profit = $this->calculateProfit(
-            $totalIncome,
-            $totalExpense
-        );
-
         /*
          * ================================================================
          * MATERIAL
@@ -268,17 +260,6 @@ class ClosingService
 
         /*
          * ================================================================
-         * SALDO
-         * ================================================================
-         */
-        $saldoData = $this->calculateSaldo(
-            $closing,
-            $profit,
-            $remainingMaterial
-        );
-
-        /*
-         * ================================================================
          * HPP
          * ================================================================
          *
@@ -291,6 +272,19 @@ class ClosingService
             $closing,
             $materialRows,
             $expenses
+        );
+
+        $profit = $this->calculateProfit($hppData['totalRpMeter'], $hppData['hasilCetak']);
+
+        /*
+         * ================================================================
+         * SALDO
+         * ================================================================
+         */
+        $saldoData = $this->calculateSaldo(
+            $closing,
+            $profit,
+            $remainingMaterial
         );
 
         return [
@@ -389,10 +383,10 @@ class ClosingService
     // ========================================================================
 
     public function calculateProfit(
-        float $income,
-        float $expense
+        float $hppPerMeter,
+        float $hasilCetak
     ): float {
-        return $income - $expense;
+        return (25000 - $hppPerMeter) * $hasilCetak;
     }
 
     // ========================================================================
@@ -1287,6 +1281,7 @@ class ClosingService
         );
 
         $closing->update([
+            'profit' => $this->calculateProfit($hppData['totalRpMeter'], $hppData['hasilCetak']),
             'hpp' => (float) ($hppData['totalHpp'] ?? 0),
             'hpp_per_meter' => (float) ($hppData['totalRpMeter'] ?? 0),
             'remaining_material' => $remainingMaterial,
