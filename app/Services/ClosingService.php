@@ -726,7 +726,7 @@ class ClosingService
             'period_end' => $end,
         ]);
 
-        return $componentSource->map(
+        $rows = $componentSource->map(
             function ($component) use ($purchases, $isRaply, $priceContext) {
                 $stockAwal = (float) $component->stock_awal;
                 $materialPurchases = $purchases->get(
@@ -751,8 +751,36 @@ class ClosingService
                     $fifo = $this->calculateFifoCost($openingLayers, $materialPurchases, $usage, $stockAwal);
                     $inventoryLayers = $fifo['ending_layers'];
                     $materialCost = $fifo['consumed_value'];
-                    $stockValue = $stockAkhir * $soUnitCost;
+                    $stockValue = $fifo['ending_value'];
                     $valuationWarning = $fifo['unpriced_opening'];
+                    $soUnitCost = $stockAkhir > 0 ? $stockValue / $stockAkhir : 0;
+                    $actual = false;
+                    $warning = null;
+                    $breakdown = [];
+                    try {
+                        if ($valuationWarning || abs(array_sum(array_column($openingLayers, 'quantity')) - $stockAwal) > 0.00001) {
+                            throw new \InvalidArgumentException('Cek harga dan jumlah SO awal di closing sebelumnya.');
+                        }
+                        $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), []);
+                        if (isset($component->so_layers)) {
+                            $ending = RaplyStock::layers($component->so_layers);
+                            if (abs(array_sum(array_column($ending, 'quantity')) - $stockAkhir) > 0.00001) {
+                                throw new \InvalidArgumentException('Jumlah rincian SO berbeda dari stok akhir.');
+                            }
+                            $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), $ending);
+                            $inventoryLayers = $ending;
+                            $materialCost = round(array_sum(array_column($breakdown, 'value')), 2);
+                            $stockValue = round(array_sum(array_column($breakdown, 'balance')), 2);
+                            $soUnitCost = $stockAkhir > 0 ? $stockValue / $stockAkhir : 0;
+                            $actual = true;
+                        } else {
+                            $warning = 'Belum ada SO per harga. Periksa sisa FIFO sebelum menyimpan.';
+                            $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), $inventoryLayers);
+                        }
+                    } catch (\InvalidArgumentException $error) {
+                        $warning = $error->getMessage();
+                        $valuationWarning = true;
+                    }
                     $priceWarning = $pembelianQty <= 0
                         && ! collect($openingLayers)->contains(fn ($layer) => (float) ($layer['unit_price'] ?? 0) > 0);
                     $harga = $purchaseDetails->count() === 1
@@ -799,6 +827,9 @@ class ClosingService
 
                     'opening_layers' => $isRaply ? $openingLayers : [],
 
+                    'price_rows' => $breakdown ?? [],
+                    'actual_so' => $actual ?? false,
+                    'so_warning' => $warning ?? null,
                     'inventory_layers' => $inventoryLayers,
 
                     'stock_value' => $stockValue,
@@ -836,6 +867,25 @@ class ClosingService
 
             return $machineOrder.'|'.mb_strtolower($material->name);
         })->values();
+
+        if (!$closing || $closing->is_locked || !$this->closingMatchesPeriod($closing, $start, $end)) {
+            return $rows;
+        }
+
+        return $this->visibleDraftRows($rows);
+    }
+
+    protected function visibleDraftRows(Collection $rows): Collection
+    {
+        // Retain stock carried from previous periods even without a new purchase.
+        // Never delete a master material or its recorded physical inventory.
+        return $rows->filter(static fn ($row) =>
+            (float) $row['stock_awal'] !== 0.0 ||
+            (float) $row['stock_akhir'] !== 0.0 ||
+            (float) $row['incoming_quantity'] !== 0.0 ||
+            (float) $row['purchase_value'] !== 0.0 ||
+            !empty($row['valuation_warning'])
+        )->values();
     }
 
     /**
@@ -1011,7 +1061,8 @@ class ClosingService
 
         $normalized = $this->normalizeMaterialName($material->name);
         foreach ($previousClosings as $previousClosing) {
-            $match = $previousClosing->materials->first(function ($component) use ($material, $normalized) {
+            $match = $previousClosing->materials->firstWhere('material_id', $material->id)
+                ?? $previousClosing->materials->first(function ($component) use ($material, $normalized) {
                 return (int) $component->material_id === (int) $material->id
                     || $this->normalizeMaterialName($component->material?->name) === $normalized;
             });
@@ -1030,6 +1081,13 @@ class ClosingService
         }
 
         $record = $this->previousClosingMaterialRecord($closing, $material);
+        if ($record?->so_layers !== null) {
+            try {
+                return RaplyStock::layers($record->so_layers);
+            } catch (\InvalidArgumentException) {
+                return [];
+            }
+        }
         $layers = collect($record?->persediaan_lapisan ?? [])
             ->map(fn ($layer) => [
                 'quantity' => max(0, (float) ($layer['quantity'] ?? 0)),
@@ -1158,6 +1216,11 @@ class ClosingService
             ->get()
             ->groupBy('category');
 
+        $closing->update($this->fixedCostsFromGroups($expenses));
+    }
+
+    protected function fixedCostsFromGroups(Collection $expenses): array
+    {
         $mapping = [
             'gaji_karyawan' => [
                 'Gaji',
@@ -1203,9 +1266,7 @@ class ClosingService
         // Simpan bagian Sparepart dari Operasional untuk rincian HPP saja.
         $fixedCosts['sparepart_hpp'] = (float) ($expenses->get('Sparepart')?->sum('amount') ?? 0);
 
-        $closing->update(
-            $fixedCosts
-        );
+        return $fixedCosts;
     }
 
     public function calculateTotalFixedCost(
@@ -1246,6 +1307,10 @@ class ClosingService
          * Dengan begitu qty pembelian selalu berasal dari Expense Bahan Baku
          * pada periode closing, bukan dari rumus lain yang terpisah.
          */
+        // The bulk SO form writes via separate model instances. Read the saved quantities.
+        if (!$closing->is_locked || $this->isRaplyBranch((int) $closing->branch_id)) {
+            $closing->unsetRelation('materials');
+        }
         $materialRows = $this->getMaterialRows(
             (int) $closing->branch_id,
             $start,
@@ -1253,13 +1318,22 @@ class ClosingService
             $closing
         );
 
+        if (!$closing->is_locked && $this->closingMatchesPeriod($closing, $start, $end)) {
+            $closing->expense = $this->calculateExpense((int) $closing->branch_id, $start, $end);
+            $closing->income = $this->calculateIncome((int) $closing->branch_id, $start, $end);
+            // Zero stale purchase snapshots without deleting SO records.
+            $closing->materials()->whereNotIn('id', $materialRows->pluck('id')->all())
+                ->where('stock_awal', 0)->where('stock_akhir', 0)
+                ->update(['qty' => 0, 'pembelian' => 0, 'hpp_pemakaian' => 0]);
+        }
+
         if ($this->isRaplyBranch((int) $closing->branch_id)) {
             foreach ($materialRows as $row) {
                 if (! empty($row['id'])) {
                     ClosingMaterial::query()->whereKey($row['id'])->update([
                         'qty' => $row['incoming_quantity'],
                         'pembelian' => $row['purchase_value'],
-                        'persediaan_lapisan' => $row['inventory_layers'],
+                        'persediaan_lapisan' => json_encode($row['inventory_layers'], JSON_THROW_ON_ERROR),
                         'hpp_pemakaian' => $row['material_cost'],
                     ]);
                 }
@@ -1384,6 +1458,14 @@ class ClosingService
          * MATERIAL
          * ================================================================
          */
+        // Keep draft HPP, exports and the legacy view on the same expense totals.
+        // Reading a report must not write to the database.
+        if ($closing && !$closing->is_locked && (int) $closing->branch_id === $branchId
+            && $this->closingMatchesPeriod($closing, $start, $end)) {
+            $periodExpenses ??= $this->getExpensesForPeriod($branchId, $start, $end);
+            $closing->fill($this->fixedCostsFromGroups($periodExpenses->groupBy('category')));
+        }
+
         $hppMaterialRows = $materialRows
             ->map(
                 function ($row) use ($hasilCetak) {
@@ -1392,6 +1474,9 @@ class ClosingService
                     );
 
                     return [
+                        'price_rows' => $row['price_rows'] ?? [],
+                        'actual_so' => $row['actual_so'] ?? false,
+                        'invalid_so' => $row['valuation_warning'] ?? false,
                         'nama' => $row['material']->display_name,
 
                         'basis' => number_format(

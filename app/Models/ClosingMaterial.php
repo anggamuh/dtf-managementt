@@ -22,9 +22,11 @@ class ClosingMaterial extends Model
         'qty',
         'pembelian',
         'stock_akhir',
+        'so_layers',
     ];
 
     protected $casts = [
+        'so_layers' => 'array',
         'stock_awal' => 'decimal:2',
         'harga_komponen' => 'decimal:2',
         'harga_persediaan' => 'decimal:2',
