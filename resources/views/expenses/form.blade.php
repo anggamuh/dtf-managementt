@@ -5,6 +5,7 @@
 @section('content')
 
 @php
+    $returnState = $returnState ?? ['branch_id' => $expense->branch_id];
     $activeBranch = $branches->firstWhere('id', $expense->branch_id);
 @endphp
 
@@ -31,7 +32,7 @@
     </div>
 
     <a
-        href="{{ route('expenses.index', ['branch_id' => $expense->branch_id]) }}"
+        href="{{ route('expenses.index', $returnState) }}"
         class="app-btn app-btn-secondary min-h-11"
     >
         ← Kembali ke daftar
@@ -56,7 +57,7 @@ FORM
 <form
     method="POST"
     action="{{ $expense->exists
-        ? route('expenses.update', $expense)
+        ? route('expenses.update', [$expense, 'from_list' => $returnState])
         : route('expenses.store') }}"
     enctype="multipart/form-data"
     class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]"
@@ -482,7 +483,7 @@ FORM
             <a
                 href="{{ route(
                     'expenses.index',
-                    ['branch_id' => $expense->branch_id]
+                    $returnState
                 ) }}"
                 class="app-btn app-btn-secondary min-h-12 w-full"
             >
