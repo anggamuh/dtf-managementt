@@ -8,6 +8,42 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Material extends Model
 {
+    public const FIXED_UNITS = [
+        'CLEANER' => 'LITER',
+        'TINTA' => 'LITER',
+        'POWDER' => 'KG',
+        'PET' => 'ROLL',
+        'PETFILM' => 'ROLL',
+    ];
+
+    public static function fixedUnit(?string $name): ?string
+    {
+        $words = preg_split('/[^A-Z0-9]+/', strtoupper($name ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($words as $word) {
+            if (isset(self::FIXED_UNITS[$word])) {
+                return self::FIXED_UNITS[$word];
+            }
+        }
+
+        return null;
+    }
+
+    // Apply the same unit to historical records without rewriting quantities.
+    public function getUnitAttribute(?string $value): ?string
+    {
+        return self::fixedUnit($this->attributes['name'] ?? null) ?? $value;
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $material): void {
+            $unit = self::fixedUnit($material->name);
+            if ($unit !== null) {
+                $material->unit = $unit;
+            }
+        });
+    }
+
     protected $fillable = [
         'branch_id',
         'machine_id',

@@ -321,6 +321,9 @@ class MaterialController extends Controller
     ): array {
         $machines = $this->activeMachines($branchId);
         $machineLocked = $material && $this->machineLocked($material);
+        if (is_string($r->input('name')) && ($unit = Material::fixedUnit($r->input('name'))) !== null) {
+            $r->merge(['unit' => $unit]);
+        }
 
         $d = $r->validate([
             'name' => 'required|string|max:255',
