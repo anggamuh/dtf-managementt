@@ -310,7 +310,7 @@ class ClosingController extends Controller
         ]);
 
         abort_if(
-            empty($d['stock_akhir']) && empty($d['harga_komponen']),
+            !$isRaply && empty($d['stock_akhir']) && empty($d['harga_komponen']),
             422,
             'Tidak ada data material yang disimpan.'
         );
@@ -338,6 +338,50 @@ class ClosingController extends Controller
             422,
             'Closing yang terkunci tidak dapat diubah.'
         );
+
+        if ($isRaply) {
+            if ($r->has('correct_opening')) {
+                $r->request->remove('layers');
+            }
+            $input = $r->validate([
+                'component_id' => 'required|integer',
+                'opening_price' => 'nullable|numeric|min:0.01|decimal:0,2',
+                'layers' => $r->has('correct_opening') ? 'sometimes|array' : 'required|array',
+                'layers.*.unit_price' => 'required|numeric|min:0.01',
+                'layers.*.quantity' => 'required|numeric|min:0|decimal:0,2',
+            ]);
+
+            return \Illuminate\Support\Facades\DB::transaction(function () use ($closing, $input, $r) {
+                $closing = Closing::whereKey($closing->id)->lockForUpdate()->firstOrFail();
+                abort_if($closing->is_locked && !$this->canManageLocked(), 422);
+                $component = $closing->materials()->whereKey($input['component_id'])->firstOrFail();
+                $start = $closing->period_start?->copy() ?? Carbon::create($closing->year, $closing->month, 1);
+                $end = $closing->period_end?->copy() ?? $start->copy()->endOfMonth();
+                $read = fn () => $this->service->getMaterialRows(
+                    $closing->branch_id, $start, $end, $closing->fresh()
+                )->firstWhere('id', $component->id);
+
+                if ($r->has('correct_opening')) {
+                    abort_unless($read()['legacy_opening'] ?? false, 422);
+                    $component->raply_opening_price = $input['opening_price'] ?? null;
+                } else {
+                    $layers = \App\Services\RaplyStock::layers($input['layers']);
+                    $component->so_layers = $layers;
+                    $component->stock_akhir = array_sum(array_column($layers, 'quantity'));
+                }
+                $component->save();
+                $row = $read();
+                if (!$row || (!$r->has('correct_opening') && !$row['actual_so'])) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'layers' => $row['so_warning'] ?? 'Rincian SO tidak valid.',
+                    ]);
+                }
+                $this->service->calculateHpp($closing->refresh(), $start, $end);
+                $warning = $this->service->propagateStockAwalToNext($closing);
+                return back()->with('message', 'Data material disimpan. Periksa rincian HPP per harga.')
+                    ->with('warning', $warning);
+            });
+        }
 
         $closing->loadMissing('materials');
 
@@ -434,6 +478,16 @@ class ClosingController extends Controller
             422,
             'Closing sudah dikunci.'
         );
+
+        if ($closing->branch?->code === 'RAPLY') {
+            $start = $closing->period_start?->copy() ?? Carbon::create($closing->year, $closing->month, 1);
+            $end = $closing->period_end?->copy() ?? $start->copy()->endOfMonth();
+            $invalid = $this->service->getMaterialRows($branchId, $start, $end, $closing)
+                ->first(fn ($row) => $row['valuation_warning']);
+            if ($invalid) {
+                return back()->with('warning', $invalid['material']->display_name.' — '.$invalid['so_warning']);
+            }
+        }
 
         $closing->lock();
 
@@ -874,6 +928,17 @@ class ClosingController extends Controller
                 (float) ($m['so_unit_cost'] ?? $m['unit_cost'] ?? 0),
                 (float) ($m['stock_value'] ?? 0),
             ])->all();
+        if ($isRaplyExport) {
+            $stockOpnameRows = $materialRows->flatMap(function ($m) {
+                $name = $m['material']->display_name;
+                if (!$m['actual_so']) {
+                    return [[$name.' (FIFO)', $m['stock_akhir'], $m['so_unit_cost'], $m['stock_value']]];
+                }
+                return collect($m['price_rows'])->map(fn ($p) => [
+                    $name, $p['ending'], $p['price'], $p['balance'],
+                ]);
+            })->all();
+        }
         $stockOpnameRows[] = ['Total Stock Opname', null, null, $soTotal];
         $row = $this->excelTable(
             $sheet,

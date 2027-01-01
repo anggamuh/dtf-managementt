@@ -747,12 +747,40 @@ class ClosingService
                 $stockValue = $stockAkhir * $soUnitCost;
                 if ($isRaply && $material) {
                     $purchaseDetails = $this->groupPurchasesByPrice($materialPurchases);
-                    $openingLayers = $this->previousClosingMaterialLayers($priceContext, $material, $stockAwal);
+                    $openingLayers = $this->previousClosingMaterialLayers($priceContext, $material, $stockAwal, $component->raply_opening_price, $legacyOpening);
                     $fifo = $this->calculateFifoCost($openingLayers, $materialPurchases, $usage, $stockAwal);
                     $inventoryLayers = $fifo['ending_layers'];
                     $materialCost = $fifo['consumed_value'];
-                    $stockValue = $stockAkhir * $soUnitCost;
+                    $stockValue = $fifo['ending_value'];
                     $valuationWarning = $fifo['unpriced_opening'];
+                    $soUnitCost = $stockAkhir > 0 ? $stockValue / $stockAkhir : 0;
+                    $actual = false;
+                    $warning = null;
+                    $breakdown = [];
+                    try {
+                        if ($valuationWarning || abs(array_sum(array_column($openingLayers, 'quantity')) - $stockAwal) > 0.00001) {
+                            throw new \InvalidArgumentException('Cek harga dan jumlah SO awal di closing sebelumnya.');
+                        }
+                        $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), []);
+                        if ($component->so_layers !== null) {
+                            $ending = RaplyStock::layers($component->so_layers);
+                            if (abs(array_sum(array_column($ending, 'quantity')) - $stockAkhir) > 0.00001) {
+                                throw new \InvalidArgumentException('Jumlah rincian SO berbeda dari stok akhir.');
+                            }
+                            $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), $ending);
+                            $inventoryLayers = $ending;
+                            $materialCost = round(array_sum(array_column($breakdown, 'value')), 2);
+                            $stockValue = round(array_sum(array_column($breakdown, 'balance')), 2);
+                            $soUnitCost = $stockAkhir > 0 ? $stockValue / $stockAkhir : 0;
+                            $actual = true;
+                        } else {
+                            $warning = 'Belum ada SO per harga. Periksa sisa FIFO sebelum menyimpan.';
+                            $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), $inventoryLayers);
+                        }
+                    } catch (\InvalidArgumentException $error) {
+                        $warning = $error->getMessage();
+                        $valuationWarning = true;
+                    }
                     $priceWarning = $pembelianQty <= 0
                         && ! collect($openingLayers)->contains(fn ($layer) => (float) ($layer['unit_price'] ?? 0) > 0);
                     $harga = $purchaseDetails->count() === 1
@@ -799,6 +827,11 @@ class ClosingService
 
                     'opening_layers' => $isRaply ? $openingLayers : [],
 
+                    'legacy_opening' => $legacyOpening ?? false,
+                    'opening_override' => $component->raply_opening_price,
+                    'price_rows' => $breakdown ?? [],
+                    'actual_so' => $actual ?? false,
+                    'so_warning' => $warning ?? null,
                     'inventory_layers' => $inventoryLayers,
 
                     'stock_value' => $stockValue,
@@ -1011,7 +1044,8 @@ class ClosingService
 
         $normalized = $this->normalizeMaterialName($material->name);
         foreach ($previousClosings as $previousClosing) {
-            $match = $previousClosing->materials->first(function ($component) use ($material, $normalized) {
+            $match = $previousClosing->materials->firstWhere('material_id', $material->id)
+                ?? $previousClosing->materials->first(function ($component) use ($material, $normalized) {
                 return (int) $component->material_id === (int) $material->id
                     || $this->normalizeMaterialName($component->material?->name) === $normalized;
             });
@@ -1023,13 +1057,25 @@ class ClosingService
         return null;
     }
 
-    private function previousClosingMaterialLayers(Closing $closing, Material $material, float $openingQty): array
+    private function previousClosingMaterialLayers(Closing $closing, Material $material, float $openingQty, ?float $override, &$legacy): array
     {
+        $legacy = false;
         if ($openingQty <= 0) {
             return [];
         }
 
         $record = $this->previousClosingMaterialRecord($closing, $material);
+        if ($record?->so_layers !== null) {
+            try {
+                return RaplyStock::layers($record->so_layers);
+            } catch (\InvalidArgumentException) {
+                return [];
+            }
+        }
+        $legacy = true;
+        if ($override > 0) {
+            return [['quantity' => $openingQty, 'unit_price' => $override]];
+        }
         $layers = collect($record?->persediaan_lapisan ?? [])
             ->map(fn ($layer) => [
                 'quantity' => max(0, (float) ($layer['quantity'] ?? 0)),
@@ -1259,7 +1305,7 @@ class ClosingService
                     ClosingMaterial::query()->whereKey($row['id'])->update([
                         'qty' => $row['incoming_quantity'],
                         'pembelian' => $row['purchase_value'],
-                        'persediaan_lapisan' => $row['inventory_layers'],
+                        'persediaan_lapisan' => json_encode($row['inventory_layers'], JSON_THROW_ON_ERROR),
                         'hpp_pemakaian' => $row['material_cost'],
                     ]);
                 }
@@ -1392,6 +1438,9 @@ class ClosingService
                     );
 
                     return [
+                        'price_rows' => $row['price_rows'] ?? [],
+                        'actual_so' => $row['actual_so'] ?? false,
+                        'invalid_so' => $row['valuation_warning'] ?? false,
                         'nama' => $row['material']->display_name,
 
                         'basis' => number_format(
