@@ -2,7 +2,7 @@
     $totalPembelian = $materialRows->sum('purchase_value');
     $showMachineGroups = $materialRows->contains(fn ($row) => $row['material']->machine_id !== null);
     $lastMachineGroup = null;
-    $soTotal = $materialRows->sum('stock_value');
+    $soTotal = $materialRows->sum(fn ($row) => (float) $row['stock_akhir'] * (float) ($row['so_unit_cost'] ?? $row['unit_cost'] ?? 0));
 
     $manualFields = [
         'operasional' => 'Operasional',
@@ -231,7 +231,7 @@
 
     {{-- SECTION 5: STOCK OPNAME BAHAN BAKU --}}
     <h2>Stock Opname Bahan Baku</h2>
-    <h3 class="section-sub">Nilai SO berdasarkan jumlah stok akhir dan harga satuan.</h3>
+    <h3 class="section-sub">Satuan diambil dari Stock Akhir material. Total nilai Stock Opname = Stock Akhir &times; Harga manual.</h3>
     <table class="compact">
         <tr>
             <th>Stok Bahan Baku</th>
@@ -240,21 +240,10 @@
             <th class="right">Total</th>
         </tr>
         @forelse($materialRows as $row)
-            @if(!empty($row['actual_so']))
-                @foreach($row['price_rows'] as $p)
-                    <tr>
-                        <td>{{ $row['material']->display_name }}</td>
-                        <td class="right">{{ $p['ending'] }} {{ $row['material']->unit }}</td>
-                        <td class="right">Rp {{ number_format($p['price'],2,',','.') }}</td>
-                        <td class="right">Rp {{ number_format($p['balance'],0,',','.') }}</td>
-                    </tr>
-                @endforeach
-                @continue
-            @endif
             @php
                 $stockAkhir = (float) $row['stock_akhir'];
                 $hargaSo = (float) ($row['so_unit_cost'] ?? $row['unit_cost'] ?? 0);
-                $totalSo = $row['stock_value'];
+                $totalSo = $stockAkhir * $hargaSo;
             @endphp
             <tr>
                 <td>{{ $row['material']->display_name ?? 'N/A' }}</td>
@@ -304,7 +293,7 @@
 
     <h2>Rincian Material</h2>
     <h3 class="section-sub">
-        Qty dan nilai pembelian otomatis dari Expense kategori Bahan Baku. {{ $branch?->code === 'RAPLY' ? 'Harga dan Qty ditampilkan per harga satuan transaksi; HPP mengikuti SO aktual jika valid, selain itu memakai FIFO.' : 'Harga Komponen dan Stock Akhir diisi manual.' }}
+        Qty dan nilai pembelian otomatis dari Expense kategori Bahan Baku. {{ $branch?->code === 'RAPLY' ? 'Harga dan Qty ditampilkan per harga satuan transaksi; HPP memakai lapisan FIFO dan membawa stok awal sebelumnya.' : 'Harga Komponen dan Stock Akhir diisi manual.' }}
         &nbsp;|&nbsp; Total Pembelian: <strong>Rp {{ number_format($totalPembelian, 0, ',', '.') }}</strong>
     </h3>
 

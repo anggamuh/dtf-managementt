@@ -23,7 +23,6 @@ class ClosingMaterial extends Model
         'pembelian',
         'stock_akhir',
         'so_layers',
-        'raply_opening_price',
     ];
 
     protected $casts = [

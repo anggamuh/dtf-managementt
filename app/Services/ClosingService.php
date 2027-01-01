@@ -747,7 +747,7 @@ class ClosingService
                 $stockValue = $stockAkhir * $soUnitCost;
                 if ($isRaply && $material) {
                     $purchaseDetails = $this->groupPurchasesByPrice($materialPurchases);
-                    $openingLayers = $this->previousClosingMaterialLayers($priceContext, $material, $stockAwal, $component->raply_opening_price, $legacyOpening);
+                    $openingLayers = $this->previousClosingMaterialLayers($priceContext, $material, $stockAwal);
                     $fifo = $this->calculateFifoCost($openingLayers, $materialPurchases, $usage, $stockAwal);
                     $inventoryLayers = $fifo['ending_layers'];
                     $materialCost = $fifo['consumed_value'];
@@ -762,7 +762,7 @@ class ClosingService
                             throw new \InvalidArgumentException('Cek harga dan jumlah SO awal di closing sebelumnya.');
                         }
                         $breakdown = RaplyStock::breakdown($openingLayers, $purchaseDetails->all(), []);
-                        if ($component->so_layers !== null) {
+                        if (isset($component->so_layers)) {
                             $ending = RaplyStock::layers($component->so_layers);
                             if (abs(array_sum(array_column($ending, 'quantity')) - $stockAkhir) > 0.00001) {
                                 throw new \InvalidArgumentException('Jumlah rincian SO berbeda dari stok akhir.');
@@ -827,8 +827,6 @@ class ClosingService
 
                     'opening_layers' => $isRaply ? $openingLayers : [],
 
-                    'legacy_opening' => $legacyOpening ?? false,
-                    'opening_override' => $component->raply_opening_price,
                     'price_rows' => $breakdown ?? [],
                     'actual_so' => $actual ?? false,
                     'so_warning' => $warning ?? null,
@@ -1057,9 +1055,8 @@ class ClosingService
         return null;
     }
 
-    private function previousClosingMaterialLayers(Closing $closing, Material $material, float $openingQty, ?float $override, &$legacy): array
+    private function previousClosingMaterialLayers(Closing $closing, Material $material, float $openingQty): array
     {
-        $legacy = false;
         if ($openingQty <= 0) {
             return [];
         }
@@ -1067,24 +1064,10 @@ class ClosingService
         $record = $this->previousClosingMaterialRecord($closing, $material);
         if ($record?->so_layers !== null) {
             try {
-                $saved = $record->so_layers;
-                // Only a wholly unpriced opening can use a single manual correction.
-                $other = (float) ($saved['other'] ?? 0);
-                if ($other > 0 && abs($openingQty - $other) < 0.00001) {
-                    unset($saved['other']);
-                    if (RaplyStock::layers($saved) === []) {
-                        $legacy = true;
-                        return $override > 0 ? [['quantity' => $openingQty, 'unit_price' => $override]] : [];
-                    }
-                }
                 return RaplyStock::layers($record->so_layers);
             } catch (\InvalidArgumentException) {
                 return [];
             }
-        }
-        $legacy = true;
-        if ($override > 0) {
-            return [['quantity' => $openingQty, 'unit_price' => $override]];
         }
         $layers = collect($record?->persediaan_lapisan ?? [])
             ->map(fn ($layer) => [
@@ -1302,6 +1285,10 @@ class ClosingService
          * Dengan begitu qty pembelian selalu berasal dari Expense Bahan Baku
          * pada periode closing, bukan dari rumus lain yang terpisah.
          */
+        // The bulk SO form writes via separate model instances. Read the saved quantities.
+        if ($this->isRaplyBranch((int) $closing->branch_id)) {
+            $closing->unsetRelation('materials');
+        }
         $materialRows = $this->getMaterialRows(
             (int) $closing->branch_id,
             $start,

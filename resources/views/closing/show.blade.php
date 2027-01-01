@@ -224,9 +224,6 @@
         </div>
     </div>
 
-    @if($closing->branch?->code === 'RAPLY')
-        @include('closing._raply_stock')
-    @else
     {{-- SECTION 4: STOCK OPNAME (SO) BAHAN BAKU --}}
     @php
         $soTotal = $materialRows->sum(
@@ -369,7 +366,6 @@
         </script>
     @endif
 
-    @endif
     {{-- SECTION 5: HPP COMPONENT TABLE (Material Bahan Baku) --}}
     @include('closing._material_components', [
         'materialRows' => $materialRows,
@@ -401,16 +397,7 @@
                 <tbody>
                     @forelse($hpp['allRows'] as $row)
                         <tr class="border-b border-[#E2E8F0] hover:bg-[#F8FAFC] dark:border-[#253247] dark:hover:bg-[#172033]">
-                            <td class="p-4 text-[#0F172A] font-medium dark:text-[#F8FAFC]">{{ $row['nama'] }}
-                                @if(!empty($row['price_rows']) && empty($row['invalid_so']))
-                                    <details class="text-xs font-normal">
-                                        <summary class="cursor-pointer">{{ $row['actual_so'] ? 'Pemakaian per harga' : 'Estimasi FIFO' }}</summary>
-                                        @foreach($row['price_rows'] as $price)
-                                            <div>{{ $price['used'] }} × Rp {{ number_format($price['price'],2,',','.') }} → Rp {{ number_format($price['value'],0,',','.') }}</div>
-                                        @endforeach
-                                    </details>
-                                @endif
-                            </td>
+                            <td class="p-4 text-[#0F172A] font-medium dark:text-[#F8FAFC]">{{ $row['nama'] }}</td>
                             <td class="p-4 text-[#64748B] text-sm dark:text-[#94A3B8]">{{ $row['basis'] }}</td>
                             <td class="p-4 text-right font-medium text-[#0F172A] dark:text-[#F8FAFC]">Rp {{ number_format($row['totalHarga'],0,',','.') }}</td>
                             <td class="p-4 text-right text-[#64748B] dark:text-[#94A3B8]">Rp {{ number_format($row['rpMeter'],0,',','.') }}</td>

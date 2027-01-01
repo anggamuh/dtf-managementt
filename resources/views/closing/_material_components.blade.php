@@ -4,7 +4,6 @@
     $lastMachineGroup = null;
     $isEditable = $closing && ! $closing->is_locked;
     $isRaply = $closing?->branch?->code === 'RAPLY';
-    $isEditable = $isEditable && !$isRaply;
 
     /*
      * Baris biaya tetap. Lain-lain sekarang ikut ditampilkan.
@@ -43,7 +42,7 @@
             <div>
                 <h2 class="text-lg font-bold text-slate-800 dark:text-white">Rincian Material</h2>
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Qty dan nilai pembelian otomatis dari Expense kategori Bahan Baku. {{ $isRaply ? 'Harga dan Qty pembelian ditampilkan per harga satuan; Isi sisa per harga di Stock Opname. FIFO digunakan selama rincian belum valid.' : 'Harga Komponen dan Stock Akhir diisi manual.' }}
+                    Qty dan nilai pembelian otomatis dari Expense kategori Bahan Baku. {{ $isRaply ? 'Harga dan Qty pembelian ditampilkan per harga satuan; HPP memakai lapisan FIFO dan membawa stok awal dari closing sebelumnya.' : 'Harga Komponen dan Stock Akhir diisi manual.' }}
                 </p>
             </div>
             <div class="text-sm text-slate-500 dark:text-slate-400">
@@ -124,7 +123,7 @@
                                 @elseif($row['price_warning'])
                                     <span class="text-xs font-medium text-amber-600 dark:text-amber-400">Harga pembelian belum tersedia</span>
                                 @else
-                                    <span class="text-xs text-slate-500 dark:text-slate-400">Tidak ada harga pembelian pada periode ini; cek stok awal di Stock Opname.</span>
+                                    <span class="text-xs text-slate-500 dark:text-slate-400">Tidak ada harga pembelian pada periode ini; stok awal mengikuti lapisan FIFO sebelumnya.</span>
                                 @endif
                             @elseif($isEditable)
                                 <div class="ml-auto flex w-36 items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800">
