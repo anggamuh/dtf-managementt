@@ -386,7 +386,8 @@ class ClosingService
         float $hppPerMeter,
         float $hasilCetak
     ): float {
-        return (25000 - $hppPerMeter) * $hasilCetak;
+        // Ikuti angka di kartu closing: rupiah penuh dan dua desimal meter.
+        return round((25000 - round($hppPerMeter)) * round($hasilCetak, 2), 2);
     }
 
     // ========================================================================
