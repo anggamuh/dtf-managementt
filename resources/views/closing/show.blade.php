@@ -385,36 +385,7 @@
             </p>
         </div>
         <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead class="bg-[#F8FAFC] border-b border-[#E2E8F0] text-left dark:bg-[#0B1220] dark:border-[#253247]">
-                    <tr>
-                        <th class="p-4 font-semibold text-[#64748B] dark:text-[#94A3B8]">Komponen</th>
-                        <th class="p-4 font-semibold text-[#64748B] dark:text-[#94A3B8]">Basis</th>
-                        <th class="p-4 font-semibold text-[#64748B] text-right dark:text-[#94A3B8]">Total Harga</th>
-                        <th class="p-4 font-semibold text-[#64748B] text-right dark:text-[#94A3B8]">Rp / Meter</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($hpp['allRows'] as $row)
-                        <tr class="border-b border-[#E2E8F0] hover:bg-[#F8FAFC] dark:border-[#253247] dark:hover:bg-[#172033]">
-                            <td class="p-4 text-[#0F172A] font-medium dark:text-[#F8FAFC]">@include('closing._hpp_prices')</td>
-                            <td class="p-4 text-[#64748B] text-sm dark:text-[#94A3B8]">{{ $row['basis'] }}</td>
-                            <td class="p-4 text-right font-medium text-[#0F172A] dark:text-[#F8FAFC]">Rp {{ number_format($row['totalHarga'],0,',','.') }}</td>
-                            <td class="p-4 text-right text-[#64748B] dark:text-[#94A3B8]">Rp {{ number_format($row['rpMeter'],0,',','.') }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="4" class="p-8 text-center text-[#94A3B8] dark:text-[#64748B]">Belum ada data HPP</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-                <tfoot>
-                    <tr class="border-t-2 border-[#0F172A] bg-[#F8FAFC] dark:border-[#F8FAFC] dark:bg-[#0B1220]">
-                        <td colspan="3" class="p-4 font-bold text-[#0F172A] dark:text-[#F8FAFC]">Total HPP / Meter</td>
-                        <td class="p-4 text-right font-bold text-[#0F172A] dark:text-[#F8FAFC]">Rp {{ number_format($hpp['totalRpMeter'],0,',','.') }}</td>
-                    </tr>
-                </tfoot>
-            </table>
+            @include('closing._hpp_groups')
         </div>
     </div>
 
