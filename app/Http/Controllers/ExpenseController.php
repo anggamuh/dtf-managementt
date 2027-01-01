@@ -17,6 +17,23 @@ class ExpenseController extends Controller
 {
     use ResolvesBranch;
 
+    private const PAGE_SIZES = [25, 50, 100, 250, 500];
+    private const LIST_KEYS = ['page', 'per_page', 'search', 'category', 'date_start', 'date_end', 'branch_id'];
+
+    private function listState(array $query): array
+    {
+        return array_filter(
+            array_intersect_key($query, array_flip(self::LIST_KEYS)),
+            static fn ($value) => is_scalar($value) && $value !== ''
+        );
+    }
+
+    private function returnState(Request $request, Expense $expense): array
+    {
+        $state = $this->listState((array) $request->query('from_list', []));
+        return $state + ['branch_id' => $expense->branch_id];
+    }
+
     public const CATEGORIES = [
         'Bahan Baku',
         'Operasional',
@@ -40,6 +57,11 @@ class ExpenseController extends Controller
     public function index(Request $request)
     {
         $branchId = $this->branchId($request);
+
+        $perPage = $request->integer('per_page', 25);
+        if (!in_array($perPage, self::PAGE_SIZES, true)) {
+            $perPage = 25;
+        }
 
         $search = trim((string) $request->input('search', ''));
 
@@ -147,8 +169,19 @@ class ExpenseController extends Controller
                     $query->whereDate('date', '<=', $date)
             )
             ->latest('date')
-            ->paginate(15)
+            ->orderByDesc('id')
+            ->paginate($perPage)
             ->withQueryString();
+
+        $listState = array_merge($this->listState($request->query()), [
+            'branch_id' => $branchId,
+            'page' => $expenses->currentPage(),
+            'per_page' => $perPage,
+        ]);
+        if ($expenses->currentPage() > $expenses->lastPage()) {
+            $listState['page'] = $expenses->lastPage();
+            return redirect()->route('expenses.index', $listState);
+        }
 
         return view(
             'expenses.index',
@@ -156,6 +189,8 @@ class ExpenseController extends Controller
                 'expenses',
                 'branchId'
             ) + [
+                'listState' => $listState,
+                'pageSizes' => self::PAGE_SIZES,
                 'branches' => $this->branches(),
                 'categories' => self::CATEGORIES,
             ]
@@ -243,13 +278,13 @@ class ExpenseController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function edit(Expense $expense)
+    public function edit(Request $request, Expense $expense)
     {
         $this->guard($expense);
 
         return view(
             'expenses.form',
-            $this->formData($expense)
+            $this->formData($expense) + ['returnState' => $this->returnState($request, $expense)]
         );
     }
 
@@ -334,9 +369,7 @@ class ExpenseController extends Controller
         });
 
         return redirect()
-            ->route('expenses.index', [
-                'branch_id' => $expense->branch_id,
-            ])
+            ->route('expenses.index', $this->returnState($request, $expense))
             ->with(
                 'message',
                 'Pengeluaran berhasil diperbarui.'

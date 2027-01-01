@@ -58,6 +58,8 @@
         {{-- Filters --}}
         <div class="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#253247] dark:bg-[#111827]">
             <form method="GET" action="{{ route('expenses.index', ['branch_id' => $branchId]) }}" class="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="branch_id" value="{{ $branchId }}">
+                <input type="hidden" name="per_page" value="{{ $expenses->perPage() }}">
                 <div class="relative flex-1 min-w-[200px]">
                     <label class="block text-xs font-semibold text-[#64748B] mb-1.5 dark:text-[#94A3B8]">Cari</label>
                     <svg class="absolute left-3 top-[2.1rem] -translate-y-1/2 w-4 h-4 text-[#94A3B8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -95,7 +97,7 @@
                     Filter
                 </button>
                 @if(request()->hasAny(['search', 'category', 'date_start', 'date_end']))
-                    <a href="{{ route('expenses.index', ['branch_id' => $branchId]) }}"
+                    <a href="{{ route('expenses.index', ['branch_id' => $branchId, 'per_page' => $expenses->perPage()]) }}"
                        class="rounded-xl px-4 py-2.5 text-sm font-medium text-[#64748B] hover:text-[#0F172A] transition-all duration-200 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]">
                         <svg class="w-4 h-4 inline mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -165,7 +167,7 @@
                             </td>
                             <td class="p-4">
                                 <div class="flex items-center justify-center gap-2">
-                                    <a href="{{ route('expenses.edit', $e) }}"
+                                    <a href="{{ route('expenses.edit', [$e, 'from_list' => $listState]) }}"
                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-blue-50 hover:text-[#2563EB] hover:border-blue-200 transition-all duration-150 dark:border-[#253247] dark:text-[#94A3B8] dark:hover:bg-blue-500/10 dark:hover:text-blue-400 dark:hover:border-blue-500/30"
                                        title="Edit" aria-label="Edit pengeluaran">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -204,8 +206,58 @@
         </div>
 
         {{-- Pagination --}}
-        <div class="mt-4">
-            {{ $expenses->links() }}
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <form method="GET" action="{{ route('expenses.index') }}" class="flex flex-wrap items-center gap-2 text-sm text-[#64748B] dark:text-[#94A3B8]">
+                @foreach($listState as $key => $value)
+                    @if(!in_array($key, ['page', 'per_page'], true))
+                        <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+                    @endif
+                @endforeach
+                <label for="expense-per-page">Tampilkan</label>
+                <select name="per_page" id="expense-per-page" onchange="this.form.submit()"
+                        class="rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm dark:border-[#253247] dark:bg-[#111827] dark:text-[#F8FAFC]">
+                    @foreach($pageSizes as $size)
+                        <option value="{{ $size }}" @selected($expenses->perPage() == $size)>{{ $size }}</option>
+                    @endforeach
+                </select>
+                <span>data</span>
+                <noscript><button type="submit">Terapkan</button></noscript>
+                <span>· Menampilkan {{ $expenses->firstItem() ?? 0 }}–{{ $expenses->lastItem() ?? 0 }} dari {{ $expenses->total() }} data</span>
+            </form>
+            @if($expenses->hasPages())
+                <nav aria-label="Halaman pengeluaran" class="flex flex-wrap items-center gap-1">
+                    @if($expenses->onFirstPage())
+                        <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#94A3B8] dark:border-[#253247] dark:text-[#64748B]">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                        </span>
+                    @else
+                        <a aria-label="Halaman sebelumnya" href="{{ $expenses->previousPageUrl() }}"
+                           class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-[#F8FAFC] hover:border-[#CBD5E1] transition-all duration-150 dark:border-[#253247] dark:text-[#94A3B8] dark:hover:bg-[#172033] dark:hover:border-[#334155]">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                        </a>
+                    @endif
+    
+                    @foreach($expenses->getUrlRange(max(1, $expenses->currentPage() - 2), min($expenses->lastPage(), $expenses->currentPage() + 2)) as $page => $url)
+                        @if($page == $expenses->currentPage())
+                            <span aria-current="page" class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#2563EB] text-white text-sm font-medium dark:bg-[#3B82F6]">{{ $page }}</span>
+                        @else
+                            <a href="{{ $url }}"
+                               class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#64748B] text-sm hover:bg-[#F8FAFC] hover:border-[#CBD5E1] transition-all duration-150 dark:border-[#253247] dark:text-[#94A3B8] dark:hover:bg-[#172033] dark:hover:border-[#334155]">{{ $page }}</a>
+                        @endif
+                    @endforeach
+    
+                    @if($expenses->hasMorePages())
+                        <a aria-label="Halaman berikutnya" href="{{ $expenses->nextPageUrl() }}"
+                           class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-[#F8FAFC] hover:border-[#CBD5E1] transition-all duration-150 dark:border-[#253247] dark:text-[#94A3B8] dark:hover:bg-[#172033] dark:hover:border-[#334155]">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </a>
+                    @else
+                        <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] text-[#94A3B8] dark:border-[#253247] dark:text-[#64748B]">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                        </span>
+                    @endif
+                </nav>
+            @endif
         </div>
 
     {{-- Bulk Delete Confirmation Modal --}}
