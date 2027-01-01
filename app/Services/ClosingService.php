@@ -1067,6 +1067,16 @@ class ClosingService
         $record = $this->previousClosingMaterialRecord($closing, $material);
         if ($record?->so_layers !== null) {
             try {
+                $saved = $record->so_layers;
+                // Only a wholly unpriced opening can use a single manual correction.
+                $other = (float) ($saved['other'] ?? 0);
+                if ($other > 0 && abs($openingQty - $other) < 0.00001) {
+                    unset($saved['other']);
+                    if (RaplyStock::layers($saved) === []) {
+                        $legacy = true;
+                        return $override > 0 ? [['quantity' => $openingQty, 'unit_price' => $override]] : [];
+                    }
+                }
                 return RaplyStock::layers($record->so_layers);
             } catch (\InvalidArgumentException) {
                 return [];

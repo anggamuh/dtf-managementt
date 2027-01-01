@@ -19,12 +19,30 @@ final class RaplyStock
             if ((float) $qty === 0.0) {
                 continue;
             }
+            // Hosting stores prices in hundredths of a rupiah (p48500000 = Rp485.000).
+            if ($price === 'other') {
+                throw new InvalidArgumentException('Qty SO “other” belum punya harga. Periksa dan alokasikan sisa per harga.');
+            }
+            if (is_string($price) && preg_match('/^p([0-9]+)$/D', $price, $match)) {
+                $price = (float) $match[1] / 100;
+            }
             if (!is_numeric($price) || $price <= 0 || !is_finite((float) $price)) {
                 throw new InvalidArgumentException('Harga SO belum tersedia.');
             }
             $result[] = ['unit_price' => round((float) $price, 2), 'quantity' => (float) $qty];
         }
         return $result;
+    }
+
+    // Keep the existing hosting format so the previous SO form can read saved quantities.
+    public static function toPriceMap(array $layers): array
+    {
+        $map = ['other' => 0];
+        foreach (self::layers($layers) as $layer) {
+            $key = 'p'.number_format($layer['unit_price'] * 100, 0, '.', '');
+            $map[$key] = round(($map[$key] ?? 0) + $layer['quantity'], 2);
+        }
+        return $map;
     }
 
     public static function breakdown(array $opening, array $purchases, array $ending): array

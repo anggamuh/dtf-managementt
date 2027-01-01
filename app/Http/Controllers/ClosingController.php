@@ -366,7 +366,7 @@ class ClosingController extends Controller
                     $component->raply_opening_price = $input['opening_price'] ?? null;
                 } else {
                     $layers = \App\Services\RaplyStock::layers($input['layers']);
-                    $component->so_layers = $layers;
+                    $component->so_layers = \App\Services\RaplyStock::toPriceMap($layers);
                     $component->stock_akhir = array_sum(array_column($layers, 'quantity'));
                 }
                 $component->save();
