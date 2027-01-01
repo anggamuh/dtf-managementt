@@ -2,16 +2,11 @@
     $totalPembelian = $materialRows->sum('purchase_value');
     $showMachineGroups = $materialRows->contains(fn ($row) => $row['material']->machine_id !== null);
     $lastMachineGroup = null;
-    $soTotal = $materialRows->sum(fn ($row) => (float) $row['stock_akhir'] * (float) ($row['so_unit_cost'] ?? $row['unit_cost'] ?? 0));
-
-    $manualFields = [
-        'operasional' => 'Operasional',
-        'gaji_karyawan' => 'Gaji Karyawan',
-        'teknisi_mesin' => 'Teknisi Mesin',
-        'lain_lain' => 'Lain-lain',
-        'saldo_tahanan' => 'Saldo Tahanan',
-        'saldo_realtime' => 'Saldo Realtime',
-    ];
+    $soTotal = $materialRows->sum('stock_value');
+    $meters = (float) $hpp['hasilCetak'];
+    $rp = static fn ($amount) => 'Rp '.number_format((float) $amount, 0, ',', '.');
+    $priceLabel = static fn ($amount) => 'Rp '.number_format($amount, round($amount, 2) == round($amount) ? 0 : 2, ',', '.');
+    $qty = static fn ($amount) => number_format((float) $amount, 2, ',', '.');
 @endphp
 <!doctype html>
 <html>
@@ -85,17 +80,25 @@
             text-align: right; font-size: 13px; font-weight: bold;
         }
 
-        .manual-grid { width: 100%; border-collapse: separate; border-spacing: 4px; }
-        .manual-grid td { width: 33.33%; padding: 5px 7px; vertical-align: top; }
+        thead { display: table-header-group; }
+        .group td { background: #E2E8F0; color: #0F172A; font-weight: bold; }
+        .subtotal td { background: #EFF6FF; color: #1D4ED8; font-weight: bold; }
+        .detail td { background: #F8FAFC; color: #475569; font-size: 8px; }
+        .detail td:first-child { padding-left: 14px; }
+        .grand td { background: #0F172A; color: white; font-weight: bold; padding: 5px; }
+        .badge-draft { background: #FEF3C7; color: #92400E; }
+        .summary { page-break-inside: avoid; }
     </style>
 </head>
 <body>
 
     {{-- HEADER --}}
-    <h1>Closing {{ $branch->name }} — {{ \Carbon\Carbon::create()->month($closing->month)->translatedFormat('F') }} {{ $closing->year }}</h1>
+    <h1>Closing {{ $branch->name ?? $branch->code ?? '-' }} — {{ \Carbon\Carbon::create()->month($closing->month)->translatedFormat('F') }} {{ $closing->year }}</h1>
     <p class="subtitle">Patokan HPP: Pemakaian = Stock Awal + Pembelian (Qty) - Stock Akhir</p>
     @if($closing->is_locked)
         <p class="badge"><span class="badge-locked">Terkunci sejak {{ $closing->locked_at?->translatedFormat('d M Y H:i') }}</span></p>
+    @else
+        <p class="badge"><span class="badge-draft">Draft</span></p>
     @endif
 
     {{-- SUMMARY CARDS --}}
@@ -106,12 +109,12 @@
                 <div class="stat-value">{{ number_format($hpp['hasilCetak'],2,',','.') }} m</div>
             </td>
             <td>
-                <div class="stat-label">Total Pemasukan</div>
-                <div class="stat-value">Rp {{ number_format($totalIncome, 0, ',', '.') }}</div>
+                <div class="stat-label">Total HPP</div>
+                <div class="stat-value">Rp {{ number_format($hpp['totalHpp'], 0, ',', '.') }}</div>
             </td>
             <td>
                 <div class="stat-label">HPP / Meter</div>
-                <div class="stat-value">Rp {{ number_format($closing->hpp_per_meter,0,',','.') }}</div>
+                <div class="stat-value">Rp {{ number_format($hpp['totalRpMeter'],0,',','.') }}</div>
             </td>
             <td>
                 <div class="stat-label">Laba/Rugi</div>
@@ -120,45 +123,16 @@
         </tr>
     </table>
 
-    {{-- SECTION 1: RINCIAN PESANAN (INFO SAJA, TIDAK MEMENGARUHI PERHITUNGAN) --}}
-    <h2>Rincian Pesanan</h2>
-    <p class="subtitle" style="text-align:left;">Daftar pesanan pada periode ini.</p>
-    <table class="compact">
-        <tr>
-            <th class="nowrap">Tanggal</th>
-            <th>No. Pesanan</th>
-            <th>Customer</th>
-            <th>Produk</th>
-            <th class="right">Qty</th>
-            <th class="right">Total</th>
-            <th>Status</th>
-        </tr>
-        @forelse($orders as $order)
-            <tr>
-                <td class="nowrap">{{ $order->date?->format('Y-m-d') }}</td>
-                <td class="muted">{{ $order->order_number ?? '-' }}</td>
-                <td>{{ $order->customer->name ?? '-' }}</td>
-                <td>{{ $order->product_name ?? $order->product->name ?? '-' }}</td>
-                <td class="right">{{ number_format($order->qty,2,',','.') }}</td>
-                <td class="right bold nowrap">Rp {{ number_format($order->total,0,',','.') }}</td>
-                <td><span class="pill pill-cat">{{ ucfirst($order->status ?? '-') }}</span></td>
-            </tr>
-        @empty
-            <tr class="empty-row"><td colspan="7">Tidak ada pesanan pada periode ini</td></tr>
-        @endforelse
-    </table>
-
-    {{-- SECTION 2: PEMASUKAN (INVOICE) --}}
     <h2>Pemasukan (Invoice)</h2>
     <p class="subtitle" style="text-align:left;">Total: Rp {{ number_format($totalIncome,0,',','.') }}</p>
     <table class="compact">
-        <tr>
+        <thead><tr>
             <th class="nowrap">Tanggal</th>
             <th>Customer</th>
             <th>No. Invoice</th>
             <th class="right">Total</th>
             <th>Status</th>
-        </tr>
+        </tr></thead>
         @forelse($invoices as $invoice)
             <tr>
                 <td class="nowrap">{{ $invoice->date->format('Y-m-d') }}</td>
@@ -172,17 +146,16 @@
         @endforelse
     </table>
 
-    {{-- SECTION 3: PENGELUARAN --}}
     <h2>Pengeluaran (Expenses)</h2>
     <p class="subtitle" style="text-align:left;">Total (semua kategori, termasuk Bahan Baku): Rp {{ number_format($totalExpense,0,',','.') }}</p>
     <table class="compact">
-        <tr>
+        <thead><tr>
             <th class="nowrap">Tanggal</th>
             <th>Kategori</th>
             <th>Deskripsi</th>
             <th class="right">Total</th>
             <th>Keterangan</th>
-        </tr>
+        </tr></thead>
         @forelse($expenses as $expense)
             <tr>
                 <td class="nowrap">{{ $expense->date->format('Y-m-d') }}</td>
@@ -196,7 +169,6 @@
         @endforelse
     </table>
 
-    {{-- SECTION 4: SALDO & SELISIH --}}
     <h2>Saldo &amp; Selisih</h2>
     <table class="box-grid">
         <tr>
@@ -229,83 +201,52 @@
         </tr>
     </table>
 
-    {{-- SECTION 5: STOCK OPNAME BAHAN BAKU --}}
     <h2>Stock Opname Bahan Baku</h2>
-    <h3 class="section-sub">Satuan diambil dari Stock Akhir material. Total nilai Stock Opname = Stock Akhir &times; Harga manual.</h3>
-    <table class="compact">
-        <tr>
-            <th>Stok Bahan Baku</th>
-            <th class="right">Satuan</th>
-            <th class="right">Harga</th>
-            <th class="right">Total</th>
-        </tr>
+    <table>
+        <thead><tr>
+            <th>Stok Bahan Baku</th><th class="right">Harga Satuan</th>
+            <th class="right">Qty Stok Akhir</th><th class="right">Total</th>
+        </tr></thead>
+        <tbody>
         @forelse($materialRows as $row)
             @php
-                $stockAkhir = (float) $row['stock_akhir'];
-                $hargaSo = (float) ($row['so_unit_cost'] ?? $row['unit_cost'] ?? 0);
-                $totalSo = $stockAkhir * $hargaSo;
+                $unit = $row['material']->unit ?? '';
+                $name = $row['material']->display_name ?? '-';
+                $layers = !empty($row['actual_so']) ? collect($row['price_rows'] ?? []) : collect();
             @endphp
-            <tr>
-                <td>{{ $row['material']->display_name ?? 'N/A' }}</td>
-                <td class="right">{{ number_format($stockAkhir,2,',','.') }} {{ $row['material']->unit ?? '' }}</td>
-                <td class="right nowrap">
-                    Rp {{ number_format($hargaSo,0,',','.') }}
-                </td>
-                <td class="right bold nowrap">Rp {{ number_format($totalSo,0,',','.') }}</td>
-            </tr>
+            @forelse($layers as $layer)
+                <tr>
+                    <td>{{ $name }}</td>
+                    <td class="right">{{ $priceLabel($layer['price']) }}</td>
+                    <td class="right">{{ $qty($layer['ending']) }} {{ $unit }}</td>
+                    <td class="right">{{ $rp($layer['balance']) }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td>{{ $name }} @if(!empty($row['so_warning']))<br><span class="muted">{{ $row['so_warning'] }}</span>@endif</td>
+                    <td class="right">{{ $priceLabel($row['so_unit_cost'] ?? $row['unit_cost'] ?? 0) }}</td>
+                    <td class="right">{{ $qty($row['stock_akhir']) }} {{ $unit }}</td>
+                    <td class="right">{{ $rp($row['stock_value']) }}</td>
+                </tr>
+            @endforelse
         @empty
-            <tr class="empty-row"><td colspan="4">Belum ada data material. Generate closing terlebih dahulu.</td></tr>
+            <tr class="empty-row"><td colspan="4">Belum ada material</td></tr>
         @endforelse
-        @if($materialRows->isNotEmpty())
-            <tr class="total-row">
-                <td colspan="3">Total Stock Opname</td>
-                <td class="right nowrap">Rp {{ number_format($soTotal,0,',','.') }}</td>
-            </tr>
-        @endif
+        <tr class="total-row"><td colspan="3">Total Stock Opname</td><td class="right">{{ $rp($soTotal) }}</td></tr>
+        </tbody>
     </table>
 
-    {{-- SECTION 6: RINCIAN MATERIAL (sama persis dengan halaman show) --}}
-    @php
-        $fixedRows = [
-            ['nama' => 'Gaji Karyawan', 'nilai' => (float) ($closing->gaji_karyawan ?? 0)],
-            ['nama' => 'Operasional',   'nilai' => (float) ($closing->operasional ?? 0)],
-            ['nama' => 'Teknisi Mesin', 'nilai' => (float) ($closing->teknisi_mesin ?? 0)],
-            ['nama' => 'Lain-lain',     'nilai' => (float) ($closing->lain_lain ?? 0)],
-        ];
-
-        $totalFixed = collect($fixedRows)->sum('nilai');
-
-        // Rekonsiliasi: sisa expense yang belum masuk baris mana pun
-        $selisihExpense = isset($totalExpense)
-            ? round((float) $totalExpense - (float) $totalPembelian - $totalFixed, 2)
-            : 0;
-
-        if (abs($selisihExpense) >= 1) {
-            $fixedRows[] = [
-                'nama'  => 'Pengeluaran lain (Bahan Baku tanpa material / kategori lain)',
-                'nilai' => $selisihExpense,
-            ];
-        }
-
-        $totalAll = $totalPembelian + collect($fixedRows)->sum('nilai');
-        $lastMachineGroup = null;
-    @endphp
-
     <h2>Rincian Material</h2>
-    <h3 class="section-sub">
-        Qty dan nilai pembelian otomatis dari Expense kategori Bahan Baku. {{ $branch?->code === 'RAPLY' ? 'Harga dan Qty ditampilkan per harga satuan transaksi; HPP memakai lapisan FIFO dan membawa stok awal sebelumnya.' : 'Harga Komponen dan Stock Akhir diisi manual.' }}
-        &nbsp;|&nbsp; Total Pembelian: <strong>Rp {{ number_format($totalPembelian, 0, ',', '.') }}</strong>
-    </h3>
-
+    <h3 class="section-sub">Pembelian bahan baku selama periode closing &middot; {{ $rp($totalPembelian) }}</h3>
     <table class="compact">
-        <tr>
+        <thead><tr>
             <th>Nama Komponen</th>
             <th class="right">Stock Awal</th>
             <th class="right">Harga Komponen</th>
             <th class="right">Qty</th>
             <th class="right">Pembelian</th>
             <th class="right">Stock Akhir</th>
-        </tr>
+        </tr></thead>
 
         @foreach($materialRows as $row)
             @php $machineGroup = $row['material']->machine?->name ?? 'Belum Ditentukan'; @endphp
@@ -336,7 +277,7 @@
                 <td class="right nowrap">
                     @if($branch?->code === 'RAPLY')
                         @forelse($row['purchase_details'] as $priceRow)
-                            Rp {{ number_format($priceRow['unit_price'],0,',','.') }} × {{ number_format($priceRow['quantity'],2,',','.') }} {{ $row['material']->unit }}<br>
+                            {{ $priceLabel($priceRow['unit_price']) }} × {{ number_format($priceRow['quantity'],2,',','.') }} {{ $row['material']->unit }}<br>
                         @empty
                             Tidak ada pembelian periode ini
                         @endforelse
@@ -353,71 +294,67 @@
                 <td class="right">{{ number_format($row['stock_akhir'], 2, ',', '.') }}</td>
             </tr>
         @endforeach
-
-        @foreach($fixedRows as $fr)
-            @if($fr['nilai'] != 0)
-                <tr style="background:#FFFBEB;">
-                    <td colspan="4" class="bold">{{ $fr['nama'] }}</td>
-                    <td class="right bold nowrap">Rp {{ number_format($fr['nilai'], 0, ',', '.') }}</td>
-                    <td></td>
-                </tr>
-            @endif
-        @endforeach
-
-        @if($materialRows->isNotEmpty())
-            <tr class="total-row">
-                <td colspan="4">Total</td>
-                <td class="right nowrap">Rp {{ number_format($totalAll, 0, ',', '.') }}</td>
-                <td></td>
-            </tr>
-        @endif
-    </table>
-
-    {{-- SECTION 7: RINCIAN HPP / METER --}}
-    <h2>Rincian HPP / Meter</h2>
-    <h3 class="section-sub">
-        Hasil Cetak: {{ number_format($hpp['hasilCetak'],2,',','.') }} m (dari total qty order) &middot; Dasar perhitungan laba/rugi
-    </h3>
-    <table class="compact">
-        <tr>
-            <th>Komponen</th>
-            <th>Basis</th>
-            <th class="right">Total Harga</th>
-            <th class="right">Rp / Meter</th>
-        </tr>
-        @forelse($hpp['allRows'] as $row)
-            <tr>
-                <td>{{ $row['nama'] }}</td>
-                <td class="muted">{{ $row['basis'] }}</td>
-                <td class="right nowrap">Rp {{ number_format($row['totalHarga'],0,',','.') }}</td>
-                <td class="right nowrap">Rp {{ number_format($row['rpMeter'],0,',','.') }}</td>
-            </tr>
-        @empty
-            <tr class="empty-row"><td colspan="4">Belum ada data HPP</td></tr>
-        @endforelse
         <tr class="total-row">
-            <td colspan="3">Total HPP / Meter</td>
-            <td class="right nowrap">Rp {{ number_format($hpp['totalRpMeter'],0,',','.') }}</td>
+            <td colspan="4">Total Pembelian Bahan Baku</td>
+            <td class="right">{{ $rp($totalPembelian) }}</td><td></td>
         </tr>
     </table>
 
-    {{-- SECTION 8: DATA MANUAL CLOSING --}}
-    <h2>Data Manual Closing</h2>
-    <table class="manual-grid">
-        <tr>
-            @foreach($manualFields as $field => $label)
-                <td>
-                    <div class="box-label">{{ $label }}</div>
-                    <div class="box-value">Rp {{ number_format($closing->{$field} ?? 0,0,',','.') }}</div>
-                </td>
-                @if((($loop->index + 1) % 3) == 0 && !$loop->last)
-            </tr><tr>
+    <h2>Rincian HPP / Meter</h2>
+    <h3 class="section-sub">Hasil cetak {{ $qty($meters) }} m &middot; Biaya per meter dihitung dari total sebelum pembulatan.</h3>
+    <table>
+        <thead><tr>
+            <th style="width:37%">Komponen</th><th>Basis</th>
+            <th class="right">Total Harga</th><th class="right">Rp / Meter</th>
+        </tr></thead>
+        <tbody>
+        @foreach(['materialRows' => 'Bahan Baku', 'fixedRows' => 'Biaya Lainnya'] as $key => $label)
+            @php
+                $lines = collect($hpp[$key] ?? []);
+                $subtotal = $lines->sum('totalHarga');
+            @endphp
+            <tr class="group"><td colspan="4">{{ $label }}</td></tr>
+            @forelse($lines as $item)
+                <tr>
+                    <td class="bold">{{ $item['nama'] }}</td>
+                    <td>{{ $item['basis'] }}</td>
+                    <td class="right bold">{{ $rp($item['totalHarga']) }}</td>
+                    <td class="right">{{ $rp($item['rpMeter']) }}</td>
+                </tr>
+                @if(!empty($item['price_rows']) && empty($item['invalid_so']))
+                    @php
+                        $unit = trim(preg_replace('/^[0-9.,]+\s*/', '', $item['basis']));
+                    @endphp
+                    @foreach(collect($item['price_rows'])->where('used', '>', 0) as $price)
+                        @php
+                            $source = $price['opening'] > 0 && $price['bought'] > 0
+                                ? 'Stok awal + pembelian'
+                                : ($price['opening'] > 0 ? 'SO awal' : 'Pembelian');
+                        @endphp
+                        <tr class="detail">
+                            <td>{{ $priceLabel($price['price']) }}{{ $unit ? '/'.$unit : '' }} &middot; {{ $source }}{{ empty($item['actual_so']) ? ' (FIFO)' : '' }}</td>
+                            <td>{{ $qty($price['used']) }} {{ $unit }}</td>
+                            <td class="right">{{ $priceLabel($price['value']) }}</td><td></td>
+                        </tr>
+                    @endforeach
                 @endif
-            @endforeach
+            @empty
+                <tr class="empty-row"><td colspan="4">Belum ada data {{ strtolower($label) }}</td></tr>
+            @endforelse
+            <tr class="subtotal">
+                <td colspan="2">Subtotal {{ $label }}</td>
+                <td class="right">{{ $rp($subtotal) }}</td>
+                <td class="right">{{ $rp($meters > 0 ? $subtotal / $meters : 0) }}</td>
+            </tr>
+        @endforeach
+        <tr class="grand">
+            <td colspan="2">Total HPP</td><td class="right">{{ $rp($hpp['totalHpp']) }}</td>
+            <td class="right">{{ $rp($hpp['totalRpMeter']) }}</td>
         </tr>
+        </tbody>
     </table>
 
-    {{-- SECTION 9: RINGKASAN LABA/RUGI --}}
+    <div class="summary">
     <h2>Ringkasan Laba/Rugi</h2>
     <table class="profit-cols">
         <tr>
@@ -433,15 +370,15 @@
                 <table class="profit-line">
                     <tr><td>Total Pengeluaran (semua kategori)</td><td class="right">Rp {{ number_format($totalExpense,0,',','.') }}</td></tr>
                     <tr><td>Remaining Material</td><td class="right">Rp {{ number_format($remainingMaterial,0,',','.') }}</td></tr>
-                    <tr><td>HPP / Meter (info)</td><td class="right">Rp {{ number_format($closing->hpp_per_meter,0,',','.') }}</td></tr>
-                    <tr><td>Total HPP</td><td class="right">Rp {{ number_format($closing->hpp,0,',','.') }}</td></tr>
+                    <tr><td>HPP / Meter</td><td class="right">Rp {{ number_format($hpp['totalRpMeter'],0,',','.') }}</td></tr>
+                    <tr><td>Total HPP</td><td class="right">Rp {{ number_format($hpp['totalHpp'],0,',','.') }}</td></tr>
                 </table>
             </td>
         </tr>
     </table>
     <div class="profit-net {{ $profit >= 0 ? 'stat-positive' : 'stat-negative' }}">
-        Laba/Rugi = (Rp25.000 − HPP/m) × Hasil Cetak: Rp {{ number_format($profit,0,',','.') }}
+        Laba/Rugi = (Rp25.000 − HPP/m dibulatkan) × Hasil Cetak: Rp {{ number_format($profit,0,',','.') }}
     </div>
-
+    </div>
 </body>
 </html>
