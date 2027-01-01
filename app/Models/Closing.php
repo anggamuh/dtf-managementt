@@ -76,9 +76,20 @@ class Closing extends Model
         abort_if($this->is_locked, 403, 'Closing bulan ini sudah dikunci.');
 
         DB::transaction(function () {
-            $this->loadMissing('materials.material');
+            $start = $this->period_start?->copy()
+                ?? \Carbon\Carbon::create($this->year, $this->month, 1)->startOfMonth();
+            $end = $this->period_end?->copy() ?? $start->copy()->endOfMonth();
+            $service = app(\App\Services\ClosingService::class);
+            $service->populateMaterialPurchases($this, $start, $end);
+            $service->calculateHpp($this, $start, $end);
+            $this->load('materials.material');
 
             foreach ($this->materials as $component) {
+                // A removed expense must not zero out the current warehouse stock.
+                if ((float) $component->stock_awal === 0.0 && (float) $component->stock_akhir === 0.0
+                    && (float) $component->qty === 0.0 && (float) $component->pembelian === 0.0) {
+                    continue;
+                }
                 $material = $component->material;
                 $diff = (float) $component->stock_akhir - (float) $material->stock;
 

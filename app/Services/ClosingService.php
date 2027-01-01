@@ -726,7 +726,7 @@ class ClosingService
             'period_end' => $end,
         ]);
 
-        return $componentSource->map(
+        $rows = $componentSource->map(
             function ($component) use ($purchases, $isRaply, $priceContext) {
                 $stockAwal = (float) $component->stock_awal;
                 $materialPurchases = $purchases->get(
@@ -867,6 +867,25 @@ class ClosingService
 
             return $machineOrder.'|'.mb_strtolower($material->name);
         })->values();
+
+        if (!$closing || $closing->is_locked || !$this->closingMatchesPeriod($closing, $start, $end)) {
+            return $rows;
+        }
+
+        return $this->visibleDraftRows($rows);
+    }
+
+    protected function visibleDraftRows(Collection $rows): Collection
+    {
+        // Retain stock carried from previous periods even without a new purchase.
+        // Never delete a master material or its recorded physical inventory.
+        return $rows->filter(static fn ($row) =>
+            (float) $row['stock_awal'] !== 0.0 ||
+            (float) $row['stock_akhir'] !== 0.0 ||
+            (float) $row['incoming_quantity'] !== 0.0 ||
+            (float) $row['purchase_value'] !== 0.0 ||
+            !empty($row['valuation_warning'])
+        )->values();
     }
 
     /**
@@ -1197,6 +1216,11 @@ class ClosingService
             ->get()
             ->groupBy('category');
 
+        $closing->update($this->fixedCostsFromGroups($expenses));
+    }
+
+    protected function fixedCostsFromGroups(Collection $expenses): array
+    {
         $mapping = [
             'gaji_karyawan' => [
                 'Gaji',
@@ -1242,9 +1266,7 @@ class ClosingService
         // Simpan bagian Sparepart dari Operasional untuk rincian HPP saja.
         $fixedCosts['sparepart_hpp'] = (float) ($expenses->get('Sparepart')?->sum('amount') ?? 0);
 
-        $closing->update(
-            $fixedCosts
-        );
+        return $fixedCosts;
     }
 
     public function calculateTotalFixedCost(
@@ -1286,7 +1308,7 @@ class ClosingService
          * pada periode closing, bukan dari rumus lain yang terpisah.
          */
         // The bulk SO form writes via separate model instances. Read the saved quantities.
-        if ($this->isRaplyBranch((int) $closing->branch_id)) {
+        if (!$closing->is_locked || $this->isRaplyBranch((int) $closing->branch_id)) {
             $closing->unsetRelation('materials');
         }
         $materialRows = $this->getMaterialRows(
@@ -1295,6 +1317,15 @@ class ClosingService
             $end,
             $closing
         );
+
+        if (!$closing->is_locked && $this->closingMatchesPeriod($closing, $start, $end)) {
+            $closing->expense = $this->calculateExpense((int) $closing->branch_id, $start, $end);
+            $closing->income = $this->calculateIncome((int) $closing->branch_id, $start, $end);
+            // Zero stale purchase snapshots without deleting SO records.
+            $closing->materials()->whereNotIn('id', $materialRows->pluck('id')->all())
+                ->where('stock_awal', 0)->where('stock_akhir', 0)
+                ->update(['qty' => 0, 'pembelian' => 0, 'hpp_pemakaian' => 0]);
+        }
 
         if ($this->isRaplyBranch((int) $closing->branch_id)) {
             foreach ($materialRows as $row) {
@@ -1427,6 +1458,14 @@ class ClosingService
          * MATERIAL
          * ================================================================
          */
+        // Keep draft HPP, exports and the legacy view on the same expense totals.
+        // Reading a report must not write to the database.
+        if ($closing && !$closing->is_locked && (int) $closing->branch_id === $branchId
+            && $this->closingMatchesPeriod($closing, $start, $end)) {
+            $periodExpenses ??= $this->getExpensesForPeriod($branchId, $start, $end);
+            $closing->fill($this->fixedCostsFromGroups($periodExpenses->groupBy('category')));
+        }
+
         $hppMaterialRows = $materialRows
             ->map(
                 function ($row) use ($hasilCetak) {
