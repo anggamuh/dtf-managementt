@@ -666,10 +666,10 @@
                                text-[#94A3B8]
                                dark:text-[#64748B]"
                     >
-                        Saldo tahanan periode
+                        {{ $closing ? 'Dari Closing' : 'Saldo tahanan periode' }}
                     </p>
 
-                    @if(!$saldoRealtimeLocked)
+                    @if(!$closing && !$saldoRealtimeLocked)
                         <button
                             type="button"
                             onclick="document.getElementById('saldoRealtimeModal').classList.remove('hidden')"
@@ -687,6 +687,7 @@
                 <div
                     class="flex items-center gap-2"
                 >
+                    @if(!$closing && !$saldoRealtimeLocked)
                     <button
                         type="button"
                         onclick="document.getElementById('saldoTahananModal').classList.remove('hidden')"
@@ -695,6 +696,7 @@
                         <x-heroicon-o-pencil-square class="h-3.5 w-3.5" />
                         Edit
                     </button>
+                    @endif
 
                     <div
                         class="app-icon bg-blue-50
@@ -934,6 +936,8 @@
 
                         </span>
 
+                    @elseif($closing)
+                        <span class="mt-2 block text-xs text-[#64748B] dark:text-[#94A3B8]">Dari Closing</span>
                     @else
 
                         <button
@@ -1031,6 +1035,18 @@
 
 
 
+    @if($closing)
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#253247] dark:bg-[#111827]">
+            <div>
+                <p class="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Saldo mengikuti Closing · {{ $closing->is_locked ? 'Terkunci' : 'Draft' }}</p>
+                <p class="mt-1 text-sm text-[#64748B] dark:text-[#94A3B8]">
+                    Saldo tahanan, saldo realtime dan nilai stok diambil dari Closing periode ini.
+                    Laba Buku Besar = omzet − pengeluaran.
+                </p>
+            </div>
+            <a class="text-sm font-semibold text-blue-600 dark:text-blue-400" href="{{ route('closing.show', $closing) }}">Buka Closing ↗</a>
+        </div>
+    @else
     {{-- =========================================================
         INPUT SALDO REALTIME
     ========================================================== --}}
@@ -1298,6 +1314,7 @@
         </div>
 
     </div>
+    @endif
 
 
 
@@ -1712,6 +1729,7 @@
 
 
 
+    @if(!$closing)
 {{-- =============================================================
     MODAL UPDATE SALDO TAHANAN
 ============================================================== --}}
@@ -2061,5 +2079,6 @@
 </div>
 
 @endif
+    @endif
 
 @endsection

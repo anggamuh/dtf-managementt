@@ -69,122 +69,40 @@ class LedgerController extends Controller
         }
 
 
-        // Gunakan cakupan invoice dan pengeluaran yang sama persis dengan Closing.
-        $invoices = $closingService->getInvoicesForPeriod($branchId, $start, $end);
-        $expenses = $closingService->getExpensesForPeriod($branchId, $start, $end);
-        $totalPemasukan = $closingService->calculateIncomeFromCollection($invoices);
-        $totalPengeluaran = $closingService->calculateExpenseFromCollection($expenses);
-
-        // Buku Besar selalu memakai omzet dikurangi pengeluaran.
-        $profit = $totalPemasukan - $totalPengeluaran;
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | SALDO REALTIME PERIODE AKTIF
-        |--------------------------------------------------------------------------
-        */
-
-        $periodBalance = $this->findPeriodBalance(
-            $branchId,
-            $start,
-            $end
-        );
-
-        $saldoTahanan = (float) (
-            $periodBalance?->saldo_tahanan ?? 0
-        );
-
-        $saldoRealtime = (float) (
-            $periodBalance?->saldo_realtime ?? 0
-        );
-
-        $saldoRealtimeLocked = (bool) $periodBalance?->locked_at;
-
-        $saldoRealtimeLockedAt = $periodBalance?->locked_at;
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | RIWAYAT PERIODE YANG SUDAH DIKUNCI
-        |--------------------------------------------------------------------------
-        |
-        | Hanya tampilkan periode dari cabang yang sedang aktif.
-        |
-        */
-
-        $lockedPeriods = collect();
-
-        if ((int) $branchId !== 0) {
-            $lockedPeriods = LedgerPeriodBalance::query()
-                ->where('branch_id', $branchId)
-                ->whereNotNull('locked_at')
-                ->orderByDesc('period_end')
-                ->orderByDesc('period_start')
-                ->get();
+        $closing = $this->matchingClosing($branchId, $start, $end);
+        if ($closing) {
+            // Use the same report data as the Closing page without changing its stored profit.
+            $report = $closingService->getData(
+                $branchId, (int) $closing->month, (int) $closing->year, $closing, $start, $end
+            );
+            $invoices = $report['invoices'];
+            $expenses = $report['expenses'];
+            $totalPemasukan = (float) $report['totalIncome'];
+            $totalPengeluaran = (float) $report['totalExpense'];
+            $remainingMaterial = (float) $report['remainingMaterial'];
+            $saldoTahanan = (float) $report['saldoTahanan'];
+            $saldoRealtime = (float) $report['saldoRealtime'];
+            $saldoRealtimeLocked = (bool) $closing->is_locked;
+            $saldoRealtimeLockedAt = $closing->locked_at;
+        } else {
+            // Custom ranges without a matching closing keep their own ledger balances.
+            $invoices = $closingService->getInvoicesForPeriod($branchId, $start, $end);
+            $expenses = $closingService->getExpensesForPeriod($branchId, $start, $end);
+            $totalPemasukan = $closingService->calculateIncomeFromCollection($invoices);
+            $totalPengeluaran = $closingService->calculateExpenseFromCollection($expenses);
+            $balance = $this->findPeriodBalance($branchId, $start, $end);
+            $remainingMaterial = 0.0;
+            $saldoTahanan = (float) ($balance?->saldo_tahanan ?? 0);
+            $saldoRealtime = (float) ($balance?->saldo_realtime ?? 0);
+            $saldoRealtimeLocked = (bool) $balance?->locked_at;
+            $saldoRealtimeLockedAt = $balance?->locked_at;
         }
 
-
-        /*
-        |--------------------------------------------------------------------------
-        | CLOSING PERIODE AKTIF
-        |--------------------------------------------------------------------------
-        |
-        | Buku Besar menggunakan Stock Opname dari Closing periode
-        | yang sama persis.
-        |
-        */
-
-        $closing = Closing::query()
-            ->where('branch_id', $branchId)
-            ->where(function ($period) use ($start, $end) {
-                $period->where(function ($range) use ($start, $end) {
-                    $range->whereDate('period_start', $start->toDateString())
-                        ->whereDate('period_end', $end->toDateString());
-                });
-
-                // Closing lama yang hanya menyimpan bulan dan tahun.
-                if ($start->isStartOfMonth() && $end->isSameDay($start->copy()->endOfMonth())) {
-                    $period->orWhere(function ($legacy) use ($start) {
-                        $legacy->whereNull('period_start')->whereNull('period_end')
-                            ->where('month', $start->month)->where('year', $start->year);
-                    });
-                }
-            })
-            ->orderByDesc('period_start')
-            ->latest('id')
-            ->first();
-
-        $remainingMaterial = $closing
-            ? (float) $closingService->getMaterialRows($branchId, $start, $end, $closing)
-                ->sum('stock_value')
-            : 0.0;
-
-        /*
-        |--------------------------------------------------------------------------
-        | PERHITUNGAN SALDO
-        |--------------------------------------------------------------------------
-        |
-        | Saldo Tahanan Sisa
-        | = Saldo Tahanan - Stock Opname
-        |
-        | Sisa Saldo
-        | = Profit + Saldo Tahanan Sisa
-        |
-        | Selisih
-        | = Saldo Realtime - Sisa Saldo
-        |
-        */
-
-        $saldoTahananSisa =
-            $saldoTahanan - $remainingMaterial;
-
-        $sisaSaldo =
-            $profit + $saldoTahananSisa;
-
-        $selisih =
-            $saldoRealtime - $sisaSaldo;
-
+        $profit = $totalPemasukan - $totalPengeluaran;
+        $saldoTahananSisa = $saldoTahanan - $remainingMaterial;
+        $sisaSaldo = $profit + $saldoTahananSisa;
+        $selisih = $saldoRealtime - $sisaSaldo;
+        $lockedPeriods = $this->lockedHistory($branchId);
 
         /*
         |--------------------------------------------------------------------------
@@ -730,12 +648,6 @@ class LedgerController extends Controller
             'Pilih cabang terlebih dahulu.'
         );
 
-        $branch = Branch::query()->findOrFail($branchId);
-
-        $branch->update([
-            'saldo_tahanan' => (float) $validated['saldo_tahanan'],
-        ]);
-
         $start = $request->input('start_date')
             ? Carbon::parse($request->input('start_date'))->startOfDay()
             : now()->startOfMonth()->startOfDay();
@@ -743,6 +655,13 @@ class LedgerController extends Controller
         $end = $request->input('end_date')
             ? Carbon::parse($request->input('end_date'))->endOfDay()
             : now()->endOfMonth()->endOfDay();
+
+        $this->assertStandalone($branchId, $start, $end);
+        $branch = Branch::query()->findOrFail($branchId);
+
+        $branch->update([
+            'saldo_tahanan' => (float) $validated['saldo_tahanan'],
+        ]);
 
         return $this->redirectToPeriod(
             $branchId,
@@ -758,6 +677,65 @@ class LedgerController extends Controller
     | FIND PERIOD BALANCE
     |--------------------------------------------------------------------------
     */
+
+    private function matchingClosing(int $branchId, Carbon $start, Carbon $end): ?Closing
+    {
+        return Closing::query()
+            ->where('branch_id', $branchId)
+            ->where(function ($period) use ($start, $end) {
+                $period->where(function ($range) use ($start, $end) {
+                    $range->whereDate('period_start', $start->toDateString())
+                        ->whereDate('period_end', $end->toDateString());
+                });
+
+                // Closing lama yang hanya menyimpan bulan dan tahun.
+                if ($start->isStartOfMonth() && $end->isSameDay($start->copy()->endOfMonth())) {
+                    $period->orWhere(function ($legacy) use ($start) {
+                        $legacy->whereNull('period_start')->whereNull('period_end')
+                            ->where('month', $start->month)->where('year', $start->year);
+                    });
+                }
+            })
+            ->orderByDesc('period_start')
+            ->latest('id')
+            ->first();
+    }
+
+    private function lockedHistory(int $branchId)
+    {
+        if (!$branchId) {
+            return collect();
+        }
+
+        $periods = LedgerPeriodBalance::where('branch_id', $branchId)
+            ->whereNotNull('locked_at')->get()->toBase()
+            ->keyBy(fn ($row) => Carbon::parse($row->period_start)->toDateString().'|'.Carbon::parse($row->period_end)->toDateString());
+
+        $closings = Closing::where('branch_id', $branchId)
+            ->orderBy('period_start')->orderBy('id')->get();
+        foreach ($closings as $item) {
+            $start = $item->period_start ?? Carbon::create($item->year, $item->month, 1);
+            $end = $item->period_end ?? $start->copy()->endOfMonth();
+            $key = $start->toDateString().'|'.$end->toDateString();
+            $periods->forget($key);
+            if ($item->is_locked) {
+                $periods->put($key, (object) [
+                    'period_start' => $start, 'period_end' => $end,
+                    'saldo_tahanan' => $item->saldo_tahanan,
+                    'saldo_realtime' => $item->saldo_realtime,
+                    'locked_at' => $item->locked_at,
+                ]);
+            }
+        }
+
+        return $periods->sortByDesc(fn ($row) => Carbon::parse($row->period_end)->timestamp)->values();
+    }
+
+    private function assertStandalone(int $branchId, Carbon $start, Carbon $end): void
+    {
+        abort_if($this->matchingClosing($branchId, $start, $end) !== null, 422,
+            'Saldo periode ini mengikuti Closing. Buka halaman Closing untuk mengelolanya.');
+    }
 
     private function findPeriodBalance(
         int $branchId,
@@ -792,6 +770,8 @@ class LedgerController extends Controller
         Carbon $start,
         Carbon $end
     ): LedgerPeriodBalance {
+        $this->assertStandalone($branchId, $start, $end);
+
         return LedgerPeriodBalance::firstOrCreate(
             [
                 'branch_id' =>
