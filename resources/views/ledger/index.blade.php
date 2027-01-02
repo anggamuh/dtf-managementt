@@ -860,6 +860,9 @@
                             '.'
                         ) }}
                     </p>
+                    <p class="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                        Omzet − pengeluaran &middot; Rp {{ number_format($profit, 0, ',', '.') }}
+                    </p>
 
                 </div>
 
@@ -1403,7 +1406,7 @@
                                text-[#64748B]
                                dark:text-[#94A3B8]"
                     >
-                        Semua transaksi pada periode yang dipilih.
+                        Invoice yang periodenya beririsan dengan rentang pilihan dan pengeluaran pada rentang tersebut.
                     </p>
 
                 </div>

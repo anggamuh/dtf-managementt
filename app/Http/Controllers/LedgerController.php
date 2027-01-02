@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ResolvesBranch;
 use App\Models\Branch;
 use App\Models\Closing;
-use App\Models\Expense;
+use App\Services\ClosingService;
 use App\Models\Invoice;
 use App\Models\LedgerPeriodBalance;
 use Carbon\Carbon;
@@ -15,7 +15,7 @@ class LedgerController extends Controller
 {
     use ResolvesBranch;
 
-    public function index(Request $request)
+    public function index(Request $request, ClosingService $closingService)
     {
         /*
         |--------------------------------------------------------------------------
@@ -69,75 +69,13 @@ class LedgerController extends Controller
         }
 
 
-        /*
-        |--------------------------------------------------------------------------
-        | SALDO TAHANAN PERIODE
-        |--------------------------------------------------------------------------
-        |
-        | Saldo tahanan tidak lagi di-hardcode berdasarkan cabang.
-        | Nilainya diambil dari LedgerPeriodBalance untuk kombinasi
-        | branch_id + period_start + period_end yang sedang aktif.
-        |
-        */
+        // Gunakan cakupan invoice dan pengeluaran yang sama persis dengan Closing.
+        $invoices = $closingService->getInvoicesForPeriod($branchId, $start, $end);
+        $expenses = $closingService->getExpensesForPeriod($branchId, $start, $end);
+        $totalPemasukan = $closingService->calculateIncomeFromCollection($invoices);
+        $totalPengeluaran = $closingService->calculateExpenseFromCollection($expenses);
 
-        $saldoTahanan = match ((int) $branchId) {
-            1 => 20_000_000,
-            2 => 10_000_000,
-            default => 0,
-        };
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | INVOICE
-        |--------------------------------------------------------------------------
-        */
-
-        $invoices = Invoice::with('customer')
-            ->where('branch_id', $branchId)
-            ->where(function ($query) use ($start, $end) {
-                $query
-                    ->whereBetween('period_end', [
-                        $start->toDateString(),
-                        $end->toDateString(),
-                    ])
-                    ->orWhere(function ($fallbackQuery) use ($start, $end) {
-                        $fallbackQuery
-                            ->whereNull('period_end')
-                            ->whereBetween('date', [
-                                $start->toDateString(),
-                                $end->toDateString(),
-                            ]);
-                    });
-            })
-            ->orderByRaw('COALESCE(period_end, date)')
-            ->orderBy('id')
-            ->get();
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | EXPENSE
-        |--------------------------------------------------------------------------
-        */
-
-        $expenses = Expense::where('branch_id', $branchId)
-            ->whereBetween('date', [$start, $end])
-            ->orderBy('date')
-            ->orderBy('id')
-            ->get();
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | TOTAL
-        |--------------------------------------------------------------------------
-        */
-
-        $totalPemasukan = (float) $invoices->sum('total');
-
-        $totalPengeluaran = (float) $expenses->sum('amount');
-
+        // Buku Besar selalu memakai omzet dikurangi pengeluaran.
         $profit = $totalPemasukan - $totalPengeluaran;
 
 
@@ -198,48 +136,29 @@ class LedgerController extends Controller
         */
 
         $closing = Closing::query()
-            ->with('materials')
             ->where('branch_id', $branchId)
-            ->whereDate(
-                'period_start',
-                $start->toDateString()
-            )
-            ->whereDate(
-                'period_end',
-                $end->toDateString()
-            )
+            ->where(function ($period) use ($start, $end) {
+                $period->where(function ($range) use ($start, $end) {
+                    $range->whereDate('period_start', $start->toDateString())
+                        ->whereDate('period_end', $end->toDateString());
+                });
+
+                // Closing lama yang hanya menyimpan bulan dan tahun.
+                if ($start->isStartOfMonth() && $end->isSameDay($start->copy()->endOfMonth())) {
+                    $period->orWhere(function ($legacy) use ($start) {
+                        $legacy->whereNull('period_start')->whereNull('period_end')
+                            ->where('month', $start->month)->where('year', $start->year);
+                    });
+                }
+            })
+            ->orderByDesc('period_start')
             ->latest('id')
             ->first();
 
-
-        /*
-        |--------------------------------------------------------------------------
-        | STOCK OPNAME / REMAINING MATERIAL
-        |--------------------------------------------------------------------------
-        |
-        | Nilai:
-        |
-        | Stock Akhir Closing × Harga Komponen Closing
-        |
-        | Kalau belum ada Closing periode tersebut:
-        | nilai Stock Opname = 0.
-        |
-        */
-
-        $remainingMaterial = 0.0;
-
-        if ($closing) {
-            $remainingMaterial = (float) $closing
-                ->materials
-                ->sum(function ($component) {
-                    $stockAkhir = (float) (
-                        $component->stock_akhir ?? 0
-                    );
-
-                    return $stockAkhir * (float) ($component->harga_komponen ?? 0);
-                });
-        }
-
+        $remainingMaterial = $closing
+            ? (float) $closingService->getMaterialRows($branchId, $start, $end, $closing)
+                ->sum('stock_value')
+            : 0.0;
 
         /*
         |--------------------------------------------------------------------------
