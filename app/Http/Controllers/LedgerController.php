@@ -75,6 +75,7 @@ class LedgerController extends Controller
             $report = $closingService->getData(
                 $branchId, (int) $closing->month, (int) $closing->year, $closing, $start, $end
             );
+            $hpp = $report['hpp'];
             $invoices = $report['invoices'];
             $expenses = $report['expenses'];
             $totalPemasukan = (float) $report['totalIncome'];
@@ -86,6 +87,12 @@ class LedgerController extends Controller
             $saldoRealtimeLockedAt = $closing->locked_at;
         } else {
             // Custom ranges without a matching closing keep their own ledger balances.
+            // Hasil cetak tersedia dari pesanan. HPP menunggu closing periode ini.
+            $hpp = [
+                'hasilCetak' => $closingService->calculateHasilCetak($branchId, $start, $end),
+                'totalHpp' => null,
+                'totalRpMeter' => null,
+            ];
             $invoices = $closingService->getInvoicesForPeriod($branchId, $start, $end);
             $expenses = $closingService->getExpensesForPeriod($branchId, $start, $end);
             $totalPemasukan = $closingService->calculateIncomeFromCollection($invoices);
@@ -313,6 +320,7 @@ class LedgerController extends Controller
         */
 
         return view('ledger.index', [
+            'hpp' => $hpp,
             'rows' =>
                 $rows,
 

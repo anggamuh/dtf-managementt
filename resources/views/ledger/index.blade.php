@@ -625,6 +625,53 @@
 
 
 
+    <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="app-stat-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-medium uppercase tracking-wide text-[#64748B] dark:text-[#94A3B8]">Hasil Cetak</p>
+                    <p class="mt-2 text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">{{ number_format($hpp['hasilCetak'],2,',','.') }} m</p>
+                </div>
+                <div class="app-icon bg-slate-100 text-slate-600 dark:bg-[#172033] dark:text-slate-300">
+                    <x-heroicon-o-clipboard-document-list class="h-6 w-6"/>
+                </div>
+            </div>
+        </div>
+        <div class="app-stat-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-medium uppercase tracking-wide text-[#64748B] dark:text-[#94A3B8]">Total HPP <span class="normal-case font-normal">(info)</span></p>
+                    <p class="mt-2 text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">{{ isset($hpp['totalHpp']) ? 'Rp '.number_format($hpp['totalHpp'], 0, ',', '.') : '—' }}</p>
+                </div>
+                <div class="app-icon bg-slate-100 text-slate-600 dark:bg-[#172033] dark:text-slate-300">
+                    <x-heroicon-o-currency-dollar class="h-6 w-6"/>
+                </div>
+            </div>
+        </div>
+        <div class="app-stat-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-medium uppercase tracking-wide text-[#64748B] dark:text-[#94A3B8]">HPP / Meter</p>
+                    <p class="mt-2 text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">{{ isset($hpp['totalRpMeter']) ? 'Rp '.number_format($hpp['totalRpMeter'], 0, ',', '.') : '—' }}</p>
+                </div>
+                <div class="app-icon bg-slate-100 text-slate-600 dark:bg-[#172033] dark:text-slate-300">
+                    <x-heroicon-o-scale class="h-6 w-6"/>
+                </div>
+            </div>
+        </div>
+        <div class="app-stat-card">
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="text-xs font-medium uppercase tracking-wide text-[#64748B] dark:text-[#94A3B8]">Laba/Rugi</p>
+                    <p class="mt-2 text-2xl font-bold {{ $profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">Rp {{ number_format($profit,0,',','.') }}</p>
+                </div>
+                <div class="app-icon bg-slate-100 text-slate-600 dark:bg-[#172033] dark:text-slate-300">
+                    <x-heroicon-o-chart-bar class="h-6 w-6"/>
+                </div>
+            </div>
+        </div>
+    </div>
+
     {{-- SECTION 3: SALDO & SELISIH --}}
     <div class="mt-6 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#253247] dark:bg-[#111827]">
         <h2 class="text-lg font-bold text-[#0F172A] mb-4 dark:text-[#F8FAFC]">Saldo & Selisih</h2>
